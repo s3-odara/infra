@@ -58,7 +58,6 @@ let
       matrixHost
       guestMatrixHost
       rtcHost
-      sableHost
       pushHost
       ;
   };
