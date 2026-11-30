@@ -251,16 +251,13 @@ async fn bootstrap_cross_signing(
     client: &Client,
     read_password: impl FnOnce() -> Result<String>,
 ) -> Result<()> {
-    if is_own_device_cross_signed(client).await? {
+    if is_own_device_verified(client).await? {
         return Ok(());
     }
     let user_id = client.user_id().context("client session has no user_id")?;
     let encryption = client.encryption();
-    if encryption.request_user_identity(user_id).await?.is_some() {
-        ensure!(
-            is_own_device_cross_signed(client).await?,
-            "server already has cross-signing keys, but this device is not signed"
-        );
+    encryption.request_user_identity(user_id).await?;
+    if is_own_device_verified(client).await? {
         return Ok(());
     }
     if let Some(handle) = encryption
@@ -277,18 +274,24 @@ async fn bootstrap_cross_signing(
             .context("upload cross-signing keys with password authentication")?;
     }
     ensure!(
-        is_own_device_cross_signed(client).await?,
-        "bot device is not cross-signed by its owner identity"
+        is_own_device_verified(client).await?,
+        "bot device is not verified by its own cross-signing identity"
     );
     Ok(())
 }
 
-async fn is_own_device_cross_signed(client: &Client) -> Result<bool> {
-    Ok(client
-        .encryption()
+async fn is_own_device_verified(client: &Client) -> Result<bool> {
+    let user_id = client.user_id().context("client session has no user_id")?;
+    let encryption = client.encryption();
+    let identity_verified = encryption
+        .get_user_identity(user_id)
+        .await?
+        .is_some_and(|identity| identity.is_verified());
+    let device_signed = encryption
         .get_own_device()
         .await?
-        .is_some_and(|device| device.is_cross_signed_by_owner()))
+        .is_some_and(|device| device.is_cross_signed_by_owner());
+    Ok(identity_verified && device_signed)
 }
 
 #[cfg(test)]
