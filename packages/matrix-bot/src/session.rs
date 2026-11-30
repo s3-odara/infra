@@ -14,6 +14,7 @@ use matrix_sdk_crypto::{
     CollectStrategy, DecryptionSettings, TrustRequirement, store::CryptoStore, types::DeviceKeys,
     vodozemac::olm::IdentityKeys,
 };
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -196,15 +197,27 @@ async fn open_guarded(
     check_store(path, &session, mode, server.as_ref()).await?;
 
     // Let the SDK configure all stores and their locks, using the inspected path.
-    let client = Client::builder()
+    let mut builder = Client::builder()
         .homeserver_url(homeserver)
         .sqlite_store(path, None)
         .with_decryption_settings(DecryptionSettings {
             sender_device_trust_requirement: TrustRequirement::CrossSigned,
         })
-        .with_room_key_recipient_strategy(CollectStrategy::IdentityBasedStrategy)
-        .build()
-        .await?;
+        .with_room_key_recipient_strategy(CollectStrategy::IdentityBasedStrategy);
+    if mode == StartupMode::Initialize {
+        // Tuwunel uses rightmost_x_forwarded_for for password UIAA; direct localhost calls need this header.
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            HeaderName::from_static("x-forwarded-for"),
+            HeaderValue::from_static("127.0.0.1"),
+        );
+        let init_http = reqwest::Client::builder()
+            .default_headers(headers)
+            .timeout(Duration::from_secs(30))
+            .build()?;
+        builder = builder.http_client(init_http);
+    }
+    let client = builder.build().await?;
     client.restore_session(session.clone()).await?;
     if mode == StartupMode::Initialize && server.is_none() {
         // Initial key upload only; application handlers are not registered yet.
