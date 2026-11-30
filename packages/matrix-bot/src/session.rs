@@ -7,6 +7,7 @@ use matrix_sdk::{
     Client, SqliteCryptoStore,
     authentication::matrix::MatrixSession,
     config::SyncSettings,
+    encryption::CrossSigningResetAuthType,
     ruma::{OwnedDeviceId, OwnedUserId, serde::Raw},
 };
 use matrix_sdk_crypto::{
@@ -171,7 +172,7 @@ async fn check_store(
     Ok(())
 }
 
-pub(crate) async fn restore_guarded(
+async fn open_guarded(
     http: &reqwest::Client,
     homeserver: &str,
     path: &Path,
@@ -224,6 +225,70 @@ pub(crate) async fn restore_guarded(
         "restored identity keys do not match the server; preserve the original store"
     );
     Ok(client)
+}
+
+pub(crate) async fn restore(
+    http: &reqwest::Client,
+    homeserver: &str,
+    path: &Path,
+    session: MatrixSession,
+) -> Result<Client> {
+    open_guarded(http, homeserver, path, session, StartupMode::Restore).await
+}
+
+pub(crate) async fn initialize(
+    http: &reqwest::Client,
+    homeserver: &str,
+    path: &Path,
+    session: MatrixSession,
+    read_password: impl FnOnce() -> Result<String>,
+) -> Result<()> {
+    let client = open_guarded(http, homeserver, path, session, StartupMode::Initialize).await?;
+    bootstrap_cross_signing(&client, read_password).await
+}
+
+async fn bootstrap_cross_signing(
+    client: &Client,
+    read_password: impl FnOnce() -> Result<String>,
+) -> Result<()> {
+    if is_own_device_cross_signed(client).await? {
+        return Ok(());
+    }
+    let user_id = client.user_id().context("client session has no user_id")?;
+    let encryption = client.encryption();
+    if encryption.request_user_identity(user_id).await?.is_some() {
+        ensure!(
+            is_own_device_cross_signed(client).await?,
+            "server already has cross-signing keys, but this device is not signed"
+        );
+        return Ok(());
+    }
+    if let Some(handle) = encryption
+        .reset_cross_signing()
+        .await
+        .context("start cross-signing bootstrap")?
+    {
+        let CrossSigningResetAuthType::Uiaa(uiaa) = handle.auth_type() else {
+            bail!("unsupported cross-signing authentication method");
+        };
+        handle
+            .auth(uiaa.as_password_auth_data(user_id.to_owned().into(), read_password()?))
+            .await
+            .context("upload cross-signing keys with password authentication")?;
+    }
+    ensure!(
+        is_own_device_cross_signed(client).await?,
+        "bot device is not cross-signed by its owner identity"
+    );
+    Ok(())
+}
+
+async fn is_own_device_cross_signed(client: &Client) -> Result<bool> {
+    Ok(client
+        .encryption()
+        .get_own_device()
+        .await?
+        .is_some_and(|device| device.is_cross_signed_by_owner()))
 }
 
 #[cfg(test)]

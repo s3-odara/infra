@@ -83,6 +83,28 @@ fn key_response(keys: Option<IdentityKeys>) -> Value {
     json!({"device_keys": {"@bot:example.com": devices}})
 }
 
+fn merge_device_signatures(keys: &mut Value, body: &Value) {
+    if let (Some(new_sigs), Some(target)) = (
+        body.pointer("/@bot:example.com/DEVICE/signatures")
+            .and_then(Value::as_object),
+        keys.pointer_mut("/device_keys/@bot:example.com/DEVICE/signatures")
+            .and_then(Value::as_object_mut),
+    ) {
+        for (signer, sigs) in new_sigs {
+            let entry = target
+                .entry(signer.clone())
+                .or_insert_with(|| json!({}))
+                .as_object_mut()
+                .unwrap();
+            if let Some(sigs) = sigs.as_object() {
+                for (key_id, sig) in sigs {
+                    entry.insert(key_id.clone(), sig.clone());
+                }
+            }
+        }
+    }
+}
+
 struct Replies {
     whoami: Value,
     keys: Value,
@@ -163,12 +185,48 @@ impl Server {
                     (200, state.keys.clone())
                 } else if path.ends_with("/keys/upload") {
                     if let Some(keys) = body.get("device_keys") {
-                        state.keys = json!({"device_keys": {"@bot:example.com": {"DEVICE": keys}}});
+                        state.keys["device_keys"]["@bot:example.com"]["DEVICE"] = keys.clone();
                     }
                     (
                         200,
                         json!({"one_time_key_counts": {"signed_curve25519": 50}}),
                     )
+                } else if path.ends_with("/keys/device_signing/upload") {
+                    let uiaa = json!({
+                        "flows": [{"stages": ["m.login.password"]}],
+                        "params": {},
+                        "session": "uiaa-session-1"
+                    });
+                    match body.get("auth") {
+                        None => (401, uiaa),
+                        Some(auth)
+                            if auth.get("type") == Some(&json!("m.login.password"))
+                                && auth.get("session") == Some(&json!("uiaa-session-1"))
+                                && auth.get("password") == Some(&json!("FIXTURE_PASS"))
+                                && auth.pointer("/identifier/user")
+                                    == Some(&json!("@bot:example.com")) =>
+                        {
+                            for (src, dst) in [
+                                ("master_key", "master_keys"),
+                                ("self_signing_key", "self_signing_keys"),
+                                ("user_signing_key", "user_signing_keys"),
+                            ] {
+                                if let Some(key) = body.get(src) {
+                                    state.keys[dst]["@bot:example.com"] = key.clone();
+                                }
+                            }
+                            (200, json!({}))
+                        }
+                        Some(_) => {
+                            let mut forbidden = uiaa;
+                            forbidden["errcode"] = json!("M_FORBIDDEN");
+                            forbidden["error"] = json!("Invalid password");
+                            (401, forbidden)
+                        }
+                    }
+                } else if path.ends_with("/keys/signatures/upload") {
+                    merge_device_signatures(&mut state.keys, &body);
+                    (200, json!({"failures": {}}))
                 } else if path.ends_with("/versions") {
                     (200, json!({"versions": ["v1.11"]}))
                 } else if path.ends_with("/sync") {
@@ -209,24 +267,46 @@ impl Drop for Server {
     }
 }
 
-async fn restore(server: &Server, path: &Path, mode: StartupMode) -> Result<Client> {
-    let http = reqwest::Client::builder()
+fn test_http() -> reqwest::Client {
+    reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(3))
         .build()
-        .unwrap();
-    tokio::time::timeout(
-        Duration::from_secs(15),
-        restore_guarded(&http, &server.url, path, session(), mode),
-    )
+        .unwrap()
+}
+
+async fn open(server: &Server, path: &Path, mode: StartupMode) -> Result<Client> {
+    let http = test_http();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        match mode {
+            StartupMode::Restore => super::restore(&http, &server.url, path, session()).await,
+            StartupMode::Initialize => {
+                open_guarded(&http, &server.url, path, session(), StartupMode::Initialize).await
+            }
+        }
+    })
     .await
     .expect("startup timed out")
+}
+
+async fn initialize_with_password(
+    server: &Server,
+    path: &Path,
+    read_password: impl FnOnce() -> Result<String>,
+) -> Result<()> {
+    let http = test_http();
+    tokio::time::timeout(
+        Duration::from_secs(15),
+        initialize(&http, &server.url, path, session(), read_password),
+    )
+    .await
+    .expect("initialization timed out")
 }
 
 async fn reject(server: &Server, path: &Path, mode: StartupMode) {
     let before = saved_keys(path).await;
     let registered = server.replies.lock().unwrap().keys.clone();
-    assert!(restore(server, path, mode).await.is_err());
+    assert!(open(server, path, mode).await.is_err());
     assert_eq!(saved_keys(path).await, before);
     assert_eq!(server.replies.lock().unwrap().keys, registered);
 }
@@ -358,7 +438,7 @@ async fn normal_start_initialization_and_upload_resume_keep_identity_across_rest
         } else {
             StartupMode::Initialize
         };
-        let client = restore(&server, &path, mode).await.unwrap();
+        let client = open(&server, &path, mode).await.unwrap();
         let keys = saved_keys(&path).await.unwrap();
         if let Some(original) = original {
             assert_eq!(keys, original);
@@ -378,7 +458,7 @@ async fn normal_start_initialization_and_upload_resume_keep_identity_across_rest
             assert_eq!(published["curve25519:DEVICE"], keys.curve25519.to_base64());
         }
         drop(client);
-        let client = restore(&server, &path, StartupMode::Restore).await.unwrap();
+        let client = open(&server, &path, StartupMode::Restore).await.unwrap();
         assert_eq!(
             client.encryption().ed25519_key().await,
             Some(keys.ed25519.to_base64())
@@ -390,4 +470,67 @@ async fn normal_start_initialization_and_upload_resume_keep_identity_across_rest
         drop(client);
         assert_eq!(saved_keys(&path).await, Some(keys));
     }
+}
+
+#[tokio::test]
+async fn initialize_bootstraps_cross_signing_recovers_from_uiaa_failure_and_is_idempotent() {
+    let dir = Directory::new();
+    let path = dir.0.join("store");
+    let server = Server::new(None);
+
+    // Missing password and wrong password must both fail without poisoning the local store.
+    assert!(
+        initialize_with_password(&server, &path, || bail!("no password"))
+            .await
+            .is_err()
+    );
+    assert!(
+        initialize_with_password(&server, &path, || Ok("WRONG_PASS".to_owned()))
+            .await
+            .is_err()
+    );
+
+    // Retrying with the right password succeeds and signs the existing device.
+    initialize_with_password(&server, &path, || Ok("FIXTURE_PASS".to_owned()))
+        .await
+        .unwrap();
+
+    // Already bootstrapped: re-running must be a no-op without prompting for a password.
+    initialize_with_password(&server, &path, || {
+        panic!("password should not be read when already bootstrapped")
+    })
+    .await
+    .unwrap();
+
+    let client = open(&server, &path, StartupMode::Restore).await.unwrap();
+    assert!(is_own_device_cross_signed(&client).await.unwrap());
+}
+
+#[tokio::test]
+async fn initialize_refuses_to_overwrite_existing_server_cross_signing_keys() {
+    let dir = Directory::new();
+    let owner_server = Server::new(None);
+    initialize_with_password(&owner_server, &dir.0.join("owner"), || {
+        Ok("FIXTURE_PASS".to_owned())
+    })
+    .await
+    .unwrap();
+    let published = owner_server.replies.lock().unwrap().keys.clone();
+
+    let path = dir.0.join("unsigned");
+    let keys = seed(&path, session().meta).await;
+    let server = Server::new(Some(keys));
+    {
+        let mut replies = server.replies.lock().unwrap();
+        for field in ["master_keys", "self_signing_keys", "user_signing_keys"] {
+            replies.keys[field] = published[field].clone();
+        }
+    }
+
+    let error = initialize_with_password(&server, &path, || {
+        panic!("password should not be read when server already has cross-signing keys")
+    })
+    .await
+    .unwrap_err();
+    assert!(error.to_string().contains("already has cross-signing keys"));
 }
