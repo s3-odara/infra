@@ -92,7 +92,30 @@ systemctl status systemd-journal-remote.socket systemd-journal-remote.service
 
 ## Matrix bot
 
-### 初期セットアップ
+### 本体（@invite-bot）の暗号ストア・cross-signing初期化
+
+新規セットアップ時、または既存ストアへcross-signingを有効化するときに1回だけ実行する。既存のデバイス鍵がある場合は保持したままcross-signingのみ初期化される。
+
+```bash
+incus exec tuwunel -- systemctl stop matrix-bot.service
+
+read -rsp 'Bot password: ' pw; echo
+printf '%s\n' "$pw" | incus exec tuwunel -- sh -c '
+  exec systemd-run --wait --pipe \
+    -p User=matrix-bot -p Group=matrix-bot \
+    -p StateDirectory=matrix-bot \
+    -p EnvironmentFile=/run/secrets/rendered/matrix-bot.env \
+    "$(systemctl show -p ExecStart --value matrix-bot.service | sed "s/.*path=\([^ ;]*\).*/\1/")" \
+    --initialize-crypto-store
+'
+unset pw
+
+incus exec tuwunel -- systemctl start matrix-bot.service
+```
+
+`bot event=crypto_store_initialized`が出れば完了。パスワードは`matrix-bot.env`へ保存する必要はない（`MATRIX_PASSWORD`環境変数でも渡せる）。
+
+### guest側（@invite-bot-guest）の初期セットアップ
 
 guest側のmatrixはバックアップしていないのでguestをボンバーさせたらbot用のtokenを作り直し。
 
