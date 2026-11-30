@@ -730,17 +730,17 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1795077806,
-        "narHash": "sha256-dapUFACRlFqp4/QysOPgrvCy1jCd6SRm/hIiSxzIwe4=",
-        "ref": "refs/tags/v26.11.4",
-        "rev": "0280a39acacb2df93382b7419ace324eee265c03",
+        "lastModified": 1795809110,
+        "narHash": "sha256-e6V3BXjIxynQwloagAL+HRZttEq9NcLU+M9z0ogBmYs=",
+        "ref": "refs/tags/v26.11.5",
+        "rev": "59ad24fc9a652fce8593cbda104dbaa151f0b9aa",
         "shallow": true,
         "type": "git",
         "url": "https://git.sable.moe/SableClient/sable-next"
       },
       "original": {
-        "ref": "refs/tags/v26.11.4",
-        "rev": "0280a39acacb2df93382b7419ace324eee265c03",
+        "ref": "refs/tags/v26.11.5",
+        "rev": "59ad24fc9a652fce8593cbda104dbaa151f0b9aa",
         "shallow": true,
         "type": "git",
         "url": "https://git.sable.moe/SableClient/sable-next"
