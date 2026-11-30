@@ -101,12 +101,14 @@ incus exec tuwunel -- systemctl stop matrix-bot.service
 
 read -rsp 'Bot password: ' pw; echo
 printf '%s\n' "$pw" | incus exec tuwunel -- sh -c '
+  bot=$(systemctl show -p ExecStart --value matrix-bot.service)
+  bot=${bot#*path=}
+  bot=${bot%%[ ;]*}
   exec systemd-run --wait --pipe \
     -p User=matrix-bot -p Group=matrix-bot \
     -p StateDirectory=matrix-bot \
     -p EnvironmentFile=/run/secrets/rendered/matrix-bot.env \
-    "$(systemctl show -p ExecStart --value matrix-bot.service | sed "s/.*path=\([^ ;]*\).*/\1/")" \
-    --initialize-crypto-store
+    "$bot" --initialize-crypto-store
 '
 unset pw
 

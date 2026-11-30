@@ -503,11 +503,11 @@ async fn initialize_bootstraps_cross_signing_recovers_from_uiaa_failure_and_is_i
     .unwrap();
 
     let client = open(&server, &path, StartupMode::Restore).await.unwrap();
-    assert!(is_own_device_cross_signed(&client).await.unwrap());
+    assert!(is_own_device_verified(&client).await.unwrap());
 }
 
 #[tokio::test]
-async fn initialize_refuses_to_overwrite_existing_server_cross_signing_keys() {
+async fn initialize_replaces_unverified_server_cross_signing_keys() {
     let dir = Directory::new();
     let owner_server = Server::new(None);
     initialize_with_password(&owner_server, &dir.0.join("owner"), || {
@@ -515,7 +515,7 @@ async fn initialize_refuses_to_overwrite_existing_server_cross_signing_keys() {
     })
     .await
     .unwrap();
-    let published = owner_server.replies.lock().unwrap().keys.clone();
+    let old_keys = owner_server.replies.lock().unwrap().keys.clone();
 
     let path = dir.0.join("unsigned");
     let keys = seed(&path, session().meta).await;
@@ -523,14 +523,16 @@ async fn initialize_refuses_to_overwrite_existing_server_cross_signing_keys() {
     {
         let mut replies = server.replies.lock().unwrap();
         for field in ["master_keys", "self_signing_keys", "user_signing_keys"] {
-            replies.keys[field] = published[field].clone();
+            replies.keys[field] = old_keys[field].clone();
         }
     }
 
-    let error = initialize_with_password(&server, &path, || {
-        panic!("password should not be read when server already has cross-signing keys")
-    })
-    .await
-    .unwrap_err();
-    assert!(error.to_string().contains("already has cross-signing keys"));
+    initialize_with_password(&server, &path, || Ok("FIXTURE_PASS".to_owned()))
+        .await
+        .unwrap();
+    let new_master = server.replies.lock().unwrap().keys["master_keys"].clone();
+    assert_ne!(new_master, old_keys["master_keys"]);
+
+    let client = open(&server, &path, StartupMode::Restore).await.unwrap();
+    assert!(is_own_device_verified(&client).await.unwrap());
 }
