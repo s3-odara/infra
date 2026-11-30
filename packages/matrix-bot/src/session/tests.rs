@@ -145,7 +145,7 @@ impl Server {
                 if reader.read_line(&mut request).unwrap_or(0) == 0 {
                     continue;
                 }
-                let (mut length, mut authorized) = (0, false);
+                let (mut length, mut authorized, mut forwarded_for) = (0, false, false);
                 loop {
                     let mut header = String::new();
                     if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
@@ -157,6 +157,9 @@ impl Server {
                         }
                         if name.eq_ignore_ascii_case("authorization") {
                             authorized = value.trim() == "Bearer FIXTURE_TOKEN";
+                        }
+                        if name.eq_ignore_ascii_case("x-forwarded-for") {
+                            forwarded_for = value.trim() == "127.0.0.1";
                         }
                     }
                 }
@@ -199,6 +202,13 @@ impl Server {
                     });
                     match body.get("auth") {
                         None => (401, uiaa),
+                        Some(_) if !forwarded_for => (
+                            500,
+                            json!({
+                                "errcode": "M_UNKNOWN",
+                                "error": "Missing client address for password authentication."
+                            }),
+                        ),
                         Some(auth)
                             if auth.get("type") == Some(&json!("m.login.password"))
                                 && auth.get("session") == Some(&json!("uiaa-session-1"))
