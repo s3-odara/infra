@@ -4,12 +4,13 @@ mod session;
 
 use std::{
     env,
+    io::{self, IsTerminal},
     path::PathBuf,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use call::CallService;
 use matrix_sdk::{
     Room, RoomMemberships, RoomState, SessionMeta,
@@ -162,11 +163,31 @@ async fn try_handle_message(
     Ok(())
 }
 
+fn read_password() -> Result<String> {
+    let password = match env::var("MATRIX_PASSWORD") {
+        Ok(password) if !password.is_empty() => password,
+        _ if !io::stdin().is_terminal() => {
+            let mut line = String::new();
+            io::stdin()
+                .read_line(&mut line)
+                .context("read password from stdin")?;
+            line.trim_end_matches(['\r', '\n']).to_owned()
+        }
+        _ => String::new(),
+    };
+    ensure!(
+        !password.is_empty(),
+        "bot password is required via MATRIX_PASSWORD or piped stdin"
+    );
+    Ok(password)
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let Some(mode) = session::StartupMode::parse(&env::args().skip(1).collect::<Vec<_>>())? else {
         println!(
-            "Usage: matrix-bot [--initialize-crypto-store]\n\n--initialize-crypto-store: first-time initialization of a fresh device/store; verify keys, then exit."
+            "Usage: matrix-bot [--initialize-crypto-store]\n\n\
+             --initialize-crypto-store: initialize device keys and cross-signing (reads password from MATRIX_PASSWORD or piped stdin if UIAA is required), then exit."
         );
         return Ok(());
     };
@@ -190,25 +211,28 @@ async fn main() -> Result<()> {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()?;
-    let client = session::restore_guarded(
-        &http,
-        HOMESERVER,
-        &state_dir.join("matrix-sdk"),
-        MatrixSession {
-            meta: SessionMeta { user_id, device_id },
-            tokens: SessionTokens {
-                access_token: access_token.to_string(),
-                refresh_token: None,
-            },
+    let matrix_session = MatrixSession {
+        meta: SessionMeta { user_id, device_id },
+        tokens: SessionTokens {
+            access_token: access_token.to_string(),
+            refresh_token: None,
         },
-        mode,
-    )
-    .await
-    .context("Matrix session safety check failed")?;
-    if mode == session::StartupMode::Initialize {
-        eprintln!("bot event=crypto_store_initialized");
-        return Ok(());
-    }
+    };
+    let store_path = state_dir.join("matrix-sdk");
+    let client = match mode {
+        session::StartupMode::Initialize => {
+            session::initialize(&http, HOMESERVER, &store_path, matrix_session, read_password)
+                .await
+                .context("Matrix session initialization failed")?;
+            eprintln!("bot event=crypto_store_initialized");
+            return Ok(());
+        }
+        session::StartupMode::Restore => {
+            session::restore(&http, HOMESERVER, &store_path, matrix_session)
+                .await
+                .context("Matrix session safety check failed")?
+        }
+    };
     let guest_credentials = match (
         env::var("GUEST_ADMIN_ACCESS_TOKEN"),
         env::var("GUEST_SENTINEL_TOKEN"),
