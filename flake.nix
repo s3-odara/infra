@@ -6,7 +6,7 @@
 
     # Use upstream packaging and its own nixpkgs, not the system package set.
     # Stable-release policy and approved exceptions: docs/operations.md.
-    sable-next.url = "git+https://git.sable.moe/SableClient/sable-next?ref=refs/tags/v26.11.5&rev=59ad24fc9a652fce8593cbda104dbaa151f0b9aa&shallow=1";
+    sable-next.url = "git+https://git.sable.moe/SableClient/sable-next?ref=refs/tags/v26.11.6&rev=b92a70282be6754c53d1ec4185a439b3c055944e&shallow=1";
 
     # Temporary until nixpkgs packages 2.1.0. Keep upstream's own dependency pins.
     # Build in our CI; do not add upstream's binary caches or trusted keys.
