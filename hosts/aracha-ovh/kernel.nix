@@ -106,6 +106,7 @@ let
     "NF_TABLES"
     "NF_TABLES_BRIDGE"
     "NF_TABLES_INET"
+    "NF_TABLES_NETDEV"
     "NFT_BRIDGE_META"
     "NFT_COMPAT"
     "NFT_CT"
