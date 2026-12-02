@@ -319,6 +319,13 @@ in
   };
   systemd.timers.nixos-upgrade.timerConfig.AccuracySec = "1s";
 
+  # Keep users, Nix channels, and /tmp strictly declarative.
+  # Privileged administration uses `me` with doas (not wheel) and locked root.
+  users.mutableUsers = false;
+  users.allowNoPasswordLogin = true;
+  nix.channel.enable = false;
+  boot.tmp.cleanOnBoot = true;
+
   nix.settings.auto-optimise-store = true;
 
   nix.gc = {
@@ -407,6 +414,10 @@ in
     FixedRandomDelay = true;
     AccuracySec = "1s";
   };
+
+  # All mounts are declared explicitly via disko/fstab; disable implicit GPT
+  # partition auto-discovery (e.g. stale swap partitions).
+  boot.kernelParams = [ "systemd.gpt_auto=0" ];
 
   # The host kernels use CONFIG_MODULES=n.
   boot.modprobeConfig.enable = false;

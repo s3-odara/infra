@@ -74,6 +74,7 @@ let
 
   # Incus containers, nftables networking, and WireGuard.
   requiredWorkloadBuiltins = [
+    "AIO"
     "BRIDGE"
     "BRIDGE_NETFILTER"
     "CGROUP_DEVICE"
@@ -173,7 +174,6 @@ let
   # Intentionally removed kernel interfaces and dynamic extension mechanisms.
   requiredDisabled = [
     "AF_UNIX_OOB"
-    "AIO"
     "BINFMT_MISC"
     "BLK_DEV_DM"
     "BLK_DEV_WRITE_MOUNTED"
