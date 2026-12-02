@@ -6,8 +6,8 @@ guests = {
     image         = "images:nixos/unstable"
     ipv4          = "10.77.2.11"
     cpu_allowance = "100ms/100ms"
-    memory        = "2GiB"
-    disk_size     = "10GiB"
+    memory        = "4GiB"
+    disk_size     = "5GiB"
 
     public_ports = [
       {
@@ -31,18 +31,10 @@ guests = {
     image         = "images:nixos/unstable"
     ipv4          = "10.77.2.10"
     cpu_allowance = "100ms/100ms"
-    memory        = "2GiB"
+    memory        = "4GiB"
     disk_size     = "10GiB"
 
     public_ports = [
-      {
-        protocol = "tcp"
-        port     = 80
-      },
-      {
-        protocol = "tcp"
-        port     = 443
-      },
       {
         protocol = "tcp"
         port     = 5222
@@ -59,8 +51,162 @@ guests = {
         protocol = "tcp"
         port     = 5270
       },
+    ]
+    private_ports = [
+      {
+        protocol = "tcp"
+        port     = 80
+        source   = "10.77.2.13/32"
+      },
+      {
+        protocol = "tcp"
+        port     = 443
+        source   = "10.77.2.13/32"
+      },
+    ]
+    denied_egress = [
+      "10.77.2.0",
+      "10.77.2.2-10.77.2.10",
+      "10.77.2.12-10.77.2.255",
+    ]
+  }
+
+  nginx = {
+    image         = "images:nixos/unstable"
+    ipv4          = "10.77.2.13"
+    cpu_allowance = "100ms/100ms"
+    memory        = "2GiB"
+    disk_size     = "5GiB"
+
+    public_ports = [
+      {
+        protocol = "tcp"
+        port     = 80
+      },
+      {
+        protocol = "tcp"
+        port     = 443
+      },
+    ]
+    private_ports = []
+    denied_egress = [
+      "10.77.2.0",
+      "10.77.2.2-10.77.2.9",
+      "10.77.2.12-10.77.2.13",
+      "10.77.2.19-10.77.2.255",
+    ]
+  }
+
+  tuwunel = {
+    image         = "images:nixos/unstable"
+    ipv4          = "10.77.2.14"
+    cpu_allowance = "100ms/100ms"
+    memory        = "4GiB"
+    disk_size     = "20GiB"
+
+    public_ports = []
+    private_ports = [
+      {
+        protocol = "tcp"
+        port     = 8008
+        source   = "10.77.2.13/32"
+      },
+    ]
+    denied_egress = [
+      "10.77.2.0",
+      "10.77.2.2-10.77.2.12",
+      "10.77.2.14-10.77.2.16",
+      "10.77.2.18-10.77.2.255",
+    ]
+  }
+
+  tuwunel-guest = {
+    image         = "images:nixos/unstable"
+    ipv4          = "10.77.2.17"
+    cpu_allowance = "50ms/100ms"
+    memory        = "1GiB"
+    disk_size     = "5GiB"
+
+    public_ports = []
+    private_ports = [
+      {
+        protocol = "tcp"
+        port     = 8008
+        source   = "10.77.2.13/32"
+      },
+      # matrix-bot (on tuwunel, .14) toggles registration via the Admin API
+      {
+        protocol = "tcp"
+        port     = 8008
+        source   = "10.77.2.14/32"
+      },
+    ]
+    denied_egress = [
+      "10.77.2.0",
+      "10.77.2.2-10.77.2.12",
+      "10.77.2.14-10.77.2.255",
+    ]
+  }
+
+  sygnal = {
+    image         = "images:nixos/unstable"
+    ipv4          = "10.77.2.16"
+    cpu_allowance = "50ms/100ms"
+    memory        = "1GiB"
+    disk_size     = "5GiB"
+
+    public_ports = []
+    private_ports = [
+      {
+        protocol = "tcp"
+        port     = 5000
+        source   = "10.77.2.13/32"
+      },
+    ]
+    # Permit the nginx destination after public-HTTPS hairpin DNAT. The
+    # Sygnal UID firewall still rejects direct connections to private IPs.
+    denied_egress = [
+      "10.77.2.0",
+      "10.77.2.2-10.77.2.12",
+      "10.77.2.14-10.77.2.255",
+    ]
+  }
+
+  radicale = {
+    image         = "images:nixos/unstable"
+    ipv4          = "10.77.2.18"
+    cpu_allowance = "100ms/100ms"
+    memory        = "1GiB"
+    disk_size     = "5GiB"
+
+    public_ports = []
+    private_ports = [
+      {
+        protocol = "tcp"
+        port     = 5232
+        source   = "10.77.2.13/32"
+      },
+    ]
+    denied_egress = [
+      "10.77.2.0",
+      "10.77.2.2-10.77.2.255",
+    ]
+  }
+
+  rtc = {
+    image         = "images:nixos/unstable"
+    ipv4          = "10.77.2.15"
+    cpu_allowance = "400ms/100ms"
+    memory        = "4GiB"
+    disk_size     = "10GiB"
+
+    public_ports = [
       {
         protocol = "udp"
+        port     = 3478
+      },
+      {
+        protocol = "tcp"
         port     = 3478
       },
       {
@@ -68,30 +214,36 @@ guests = {
         port     = 5349
       },
       {
+        protocol = "tcp"
+        port     = 7881
+      },
+      {
         protocol = "udp"
         port     = "49160-49200"
       },
-    ]
-    private_ports = []
-    denied_egress = [
-      "10.77.2.0",
-      "10.77.2.2-10.77.2.255",
-    ]
-  }
-
-  wireguard = {
-    image         = "images:nixos/unstable"
-    ipv4          = "10.77.2.12"
-    cpu_allowance = "100ms/100ms"
-    memory        = "2GiB"
-    disk_size     = "10GiB"
-
-    public_ports = [
       {
         protocol = "udp"
-        port     = 443
+        port     = "50100-50200"
       },
     ]
-    private_ports = []
+    private_ports = [
+      {
+        protocol = "tcp"
+        port     = 80
+        source   = "10.77.2.13/32"
+      },
+      {
+        protocol = "tcp"
+        port     = 7880
+        source   = "10.77.2.13/32"
+      },
+    ]
+    denied_egress = [
+      "10.77.2.0",
+      "10.77.2.2-10.77.2.10",
+      "10.77.2.12",
+      "10.77.2.14-10.77.2.255",
+    ]
   }
+
 }

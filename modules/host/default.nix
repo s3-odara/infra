@@ -169,7 +169,20 @@ let
   nixStoreDedup = pkgs.callPackage ../../packages/nix-store-dedup/package.nix { };
 in
 {
-  imports = [ ../cachix.nix ];
+  imports = [
+    ../cachix.nix
+    ./unbound.nix
+  ];
+
+  # BBR congestion control with the fq qdisc (both built into the kernel),
+  # and Explicit Congestion Notification negotiated on every connection.
+  boot.kernel.sysctl = {
+    "net.ipv4.tcp_congestion_control" = "bbr";
+    "net.core.default_qdisc" = "fq";
+    # value 1 = enable classic ECN both incoming/outgoing
+    "net.ipv4.tcp_ecn" = 1;
+    "net.ipv4.tcp_ecn_fallback" = 1;
+  };
 
   # CONFIG_MODULES=n leaves an empty /lib/modules directory in buildEnv. Avoid
   # passing that directory's `.` entry to depmod in aggregateModules.
