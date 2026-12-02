@@ -27,10 +27,6 @@
     useNetworkd = true;
     useDHCP = false;
     enableIPv6 = false;
-    nameservers = [
-      "150.95.10.8"
-      "150.95.10.9"
-    ];
   };
 
   systemd.network.links."10-uplink" = {
@@ -80,7 +76,7 @@
   networking.nftables.enable = true;
   networking.nftables.flushRuleset = false;
 
-  # instanceからIncus bridge上のホストが提供するDHCP/DNSへ到達できるようにする
+  # Allow guests to reach the DHCP/DNS service on the managed Incus bridge.
   networking.firewall.interfaces.incusbr0 = {
     allowedTCPPorts = [ 53 ];
     allowedUDPPorts = [
