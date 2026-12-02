@@ -2,52 +2,39 @@ use std::{collections::BTreeMap, fs, io::Write, path::PathBuf, sync::Arc, time::
 
 use anyhow::{Context, Result, bail};
 use matrix_sdk::{
-    Client, Room, RoomMemberships, RoomState,
-    ruma::{
-        OwnedRoomId, OwnedTransactionId, OwnedUserId,
-        api::client::room::{
-            Visibility,
-            create_room::{RoomPowerLevelsContentOverride, v3::Request as CreateRoomRequest},
-        },
-        events::{
-            AnyInitialStateEvent,
-            room::{join_rules::RoomJoinRulesEventContent, message::RoomMessageEventContent},
-        },
-        room::JoinRule,
-        serde::Raw,
-    },
+    Client, Room,
+    ruma::{OwnedRoomId, OwnedTransactionId, events::room::message::RoomMessageEventContent},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use tokio::sync::{Mutex, watch};
 
-use crate::{INVITER, now_secs};
+use crate::{livekit::LiveKitClient, now_secs, random_url_safe};
 
-const ADMIN_ROOMS_API: &str = "http://127.0.0.1:8008/_synapse/admin/v1/rooms";
-const GUEST_ADMIN_API_BASE: &str = "http://10.77.3.17:8008/_synapse/admin/v1/registration_tokens";
-const GUEST_ADMIN_USERS_API: &str = "http://10.77.3.17:8008/_synapse/admin/v3/users?limit=100&admins=false&deactivated=false&locked=true";
-const GUEST_ADMIN_DEACTIVATE_API: &str = "http://10.77.3.17:8008/_synapse/admin/v1/deactivate";
-const CALL_BASE: &str = "https://guest.matrix.odarah.org/room/";
-const MAIN_SERVER: &str = "matrix.odarah.org";
-const GUEST_SERVER_SUFFIX: &str = ":guest.matrix.odarah.org";
-const RTC_MEMBER_EVENT: &str = "org.matrix.msc3401.call.member";
+const MEET_BASE: &str = "https://meet.odarah.org/r/";
 const MAX_ROOM_AGE_SECS: u64 = 12 * 60 * 60;
 const RECONCILE_INTERVAL: Duration = Duration::from_secs(60);
+const ROOM_ID_BYTES: usize = 16;
+const E2EE_KEY_BYTES: usize = 16;
 
 #[derive(Clone)]
 pub(crate) struct CallService {
-    http: reqwest::Client,
-    access_token: Arc<str>,
     matrix: Client,
+    livekit: LiveKitClient,
     calls: Arc<CallStore>,
     close_lock: Arc<Mutex<()>>,
-    guest: Option<GuestRegistration>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct ManagedCall {
+    name: String,
     created_at: u64,
     control_room_id: String,
+}
+
+impl ManagedCall {
+    fn is_expired(&self, now: u64) -> bool {
+        now.saturating_sub(self.created_at) >= MAX_ROOM_AGE_SECS
+    }
 }
 
 type ManagedCalls = BTreeMap<String, ManagedCall>;
@@ -85,10 +72,11 @@ impl CallStore {
         self.save(&calls)
     }
 
-    async fn remove(&self, room_id: &str) -> Result<()> {
+    async fn remove(&self, room_id: &str) -> Result<Option<ManagedCall>> {
         let mut calls = self.calls.lock().await;
-        calls.remove(room_id);
-        self.save(&calls)
+        let removed = calls.remove(room_id);
+        self.save(&calls)?;
+        Ok(removed)
     }
 
     fn save(&self, calls: &ManagedCalls) -> Result<()> {
@@ -106,122 +94,15 @@ impl CallStore {
     }
 }
 
-#[derive(Clone)]
-struct GuestRegistration {
-    http: reqwest::Client,
-    admin_token: Arc<str>,
-    /// Must stay secret because it authorizes registration while the gate is closed.
-    sentinel: Arc<str>,
+pub(crate) struct IssuedToken {
+    pub(crate) server_url: String,
+    pub(crate) token: String,
+    pub(crate) room_name: String,
 }
 
-impl GuestRegistration {
-    /// A secret valid token makes all guest registrations require that token.
-    async fn set_open(&self, open: bool) -> Result<()> {
-        if open {
-            self.delete_sentinel().await
-        } else {
-            self.create_sentinel().await
-        }
-    }
-
-    async fn delete_sentinel(&self) -> Result<()> {
-        let url = format!(
-            "{GUEST_ADMIN_API_BASE}/{}",
-            encode_fragment_component(self.sentinel.as_ref()),
-        );
-        let response = self
-            .http
-            .delete(url)
-            .bearer_auth(self.admin_token.as_ref())
-            .send()
-            .await
-            .context("guest registration-token delete request")?;
-        // A bad route also returns 404; only M_NOT_FOUND means already open.
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
-            let body = response.text().await.unwrap_or_default();
-            if body.contains("M_NOT_FOUND") {
-                return Ok(());
-            }
-            bail!("guest registration-token delete failed: HTTP 404: {body}");
-        }
-        response
-            .error_for_status()
-            .context("guest registration-token delete failed")?;
-        Ok(())
-    }
-
-    async fn create_sentinel(&self) -> Result<()> {
-        let response = self
-            .http
-            .post(format!("{GUEST_ADMIN_API_BASE}/new"))
-            .bearer_auth(self.admin_token.as_ref())
-            .json(&json!({
-                "token": self.sentinel.as_ref(),
-                "uses_allowed": None::<u32>,
-                "expiry_time": None::<u64>,
-            }))
-            .send()
-            .await
-            .context("guest registration-token create request")?;
-        let status = response.status();
-        let body = response.text().await.unwrap_or_default();
-        // Only a duplicate means already closed.
-        if status == reqwest::StatusCode::BAD_REQUEST && body.contains("already exists") {
-            return Ok(());
-        }
-        if !status.is_success() {
-            bail!("guest registration-token create failed: HTTP {status}: {body}");
-        }
-        Ok(())
-    }
-
-    async fn deactivate_non_admin_users(&self) -> Result<()> {
-        loop {
-            // Deactivation shrinks this result, so repeatedly read page one.
-            let page = self
-                .http
-                .get(GUEST_ADMIN_USERS_API)
-                .bearer_auth(self.admin_token.as_ref())
-                .send()
-                .await
-                .context("guest user-list request")?
-                .error_for_status()
-                .context("guest user-list API rejected request")?
-                .json::<GuestUsersPage>()
-                .await
-                .context("decode guest user-list response")?;
-            if page.users.is_empty() {
-                return Ok(());
-            }
-            for user in page.users {
-                let url = format!(
-                    "{GUEST_ADMIN_DEACTIVATE_API}/{}",
-                    encode_fragment_component(&user.name),
-                );
-                self.http
-                    .post(url)
-                    .bearer_auth(self.admin_token.as_ref())
-                    .json(&json!({ "erase": true }))
-                    .send()
-                    .await
-                    .with_context(|| format!("deactivate guest user {}", user.name))?
-                    .error_for_status()
-                    .with_context(|| {
-                        format!("guest user deactivation rejected for {}", user.name)
-                    })?;
-            }
-        }
-    }
-}
-
-#[derive(Deserialize)]
-struct GuestUsersPage {
-    users: Vec<GuestUser>,
-}
-
-#[derive(Deserialize)]
-struct GuestUser {
-    name: String,
+pub(crate) enum TokenError {
+    NotFound,
+    Backend(anyhow::Error),
 }
 
 #[derive(Clone, Copy)]
@@ -242,23 +123,14 @@ impl CloseReason {
 impl CallService {
     pub(crate) fn load(
         matrix: Client,
-        http: reqwest::Client,
-        access_token: Arc<str>,
+        livekit: LiveKitClient,
         state_path: PathBuf,
-        guest_credentials: Option<(String, String)>,
     ) -> Result<Self> {
-        let guest = guest_credentials.map(|(admin_token, sentinel)| GuestRegistration {
-            http: http.clone(),
-            admin_token: admin_token.into(),
-            sentinel: sentinel.into(),
-        });
         Ok(Self {
-            http,
-            access_token,
             matrix,
+            livekit,
             calls: Arc::new(CallStore::load(state_path)?),
             close_lock: Arc::new(Mutex::new(())),
-            guest,
         })
     }
 
@@ -266,147 +138,127 @@ impl CallService {
         self.calls.get(room_id).await.is_some()
     }
 
-    pub(crate) async fn restore_guest_registration(&self) -> Result<()> {
-        self.set_guest_registration(!self.calls.snapshot().await.is_empty())
+    #[cfg(test)]
+    pub(crate) async fn insert_for_test(
+        &self,
+        room_id: &str,
+        name: &str,
+        created_at: u64,
+    ) -> Result<()> {
+        self.calls
+            .insert(
+                room_id.to_owned(),
+                ManagedCall {
+                    name: name.to_owned(),
+                    created_at,
+                    control_room_id: "!dm:matrix.odarah.org".to_owned(),
+                },
+            )
             .await
     }
 
-    pub(crate) async fn create(&self, control_room: &Room, name: &str) -> Result<()> {
-        // Prevent close from restoring the sentinel while creation is in progress.
+    pub(crate) async fn room_info(&self, room_id: &str) -> Option<String> {
+        let call = self.calls.get(room_id).await?;
+        let now = now_secs().ok()?;
+        if call.is_expired(now) {
+            return None;
+        }
+        Some(call.name)
+    }
+
+    pub(crate) async fn issue_join_token(
+        &self,
+        room_id: &str,
+        display_name: &str,
+    ) -> std::result::Result<IssuedToken, TokenError> {
         let _guard = self.close_lock.lock().await;
-        // Deletion is idempotent, so open unconditionally.
-        self.set_guest_registration(true)
-            .await
-            .context("guest homeserverの登録を開放できませんでした")?;
+        let Some(call) = self.calls.get(room_id).await else {
+            return Err(TokenError::NotFound);
+        };
+        let now = now_secs().map_err(TokenError::Backend)?;
+        if call.is_expired(now) {
+            return Err(TokenError::NotFound);
+        }
 
-        let inviter: OwnedUserId = INVITER.parse().context("invalid configured inviter")?;
-        let initial_state: Vec<Raw<AnyInitialStateEvent>> = vec![
-            raw(&json!({
-                "type": "m.room.encryption",
-                "state_key": "",
-                "content": { "algorithm": "m.megolm.v1.aes-sha2" }
-            }))?,
-            raw(&json!({
-                "type": "m.room.join_rules",
-                "state_key": "",
-                "content": { "join_rule": "invite" }
-            }))?,
-        ];
-        let power_levels: Raw<RoomPowerLevelsContentOverride> = raw(&json!({
-            "ban": 50,
-            "events": {
-                "m.room.encryption": 100,
-                "m.room.history_visibility": 100,
-                "m.room.join_rules": 100,
-                "m.room.name": 100,
-                "m.room.power_levels": 100,
-                "m.room.tombstone": 100,
-                RTC_MEMBER_EVENT: 0
-            },
-            "events_default": 0,
-            "invite": 100,
-            "kick": 50,
-            "redact": 50,
-            "state_default": 100,
-            "users": { INVITER: 50 },
-            "users_default": 0
-        }))?;
-        let mut request = CreateRoomRequest::new();
-        request.visibility = Visibility::Private;
-        request.name = Some(name.to_owned());
-        request.invite = vec![inviter];
-        request.initial_state = initial_state;
-        request.power_level_content_override = Some(power_levels);
-        let call_room = self
-            .matrix
-            .create_room(request)
-            .await
-            .context("create call room")?;
-        let room_id = call_room.room_id();
+        let token = self
+            .livekit
+            .issue_join_token(room_id, display_name)
+            .map_err(TokenError::Backend)?;
 
-        // Track before making the room public.
+        Ok(IssuedToken {
+            server_url: self.livekit.ws_url().to_owned(),
+            token,
+            room_name: call.name,
+        })
+    }
+
+    pub(crate) async fn create(&self, control_room: &Room, name: &str) -> Result<()> {
+        let room_id = random_url_safe(ROOM_ID_BYTES)?;
+        let e2ee_key = random_url_safe(E2EE_KEY_BYTES)?;
+
+        self.livekit
+            .create_room(&room_id)
+            .await
+            .context("create LiveKit call room")?;
+
         let call = ManagedCall {
+            name: name.to_owned(),
             created_at: now_secs()?,
             control_room_id: control_room.room_id().to_string(),
         };
-        self.calls.insert(room_id.to_string(), call).await?;
-        call_room
-            .send_state_event(RoomJoinRulesEventContent::new(JoinRule::Public))
-            .await
-            .context("open newly created call room")?;
+        {
+            let _guard = self.close_lock.lock().await;
+            self.calls.insert(room_id.clone(), call).await?;
+        }
 
-        let link = call_url(name, room_id.as_str());
+        let link = call_url(&room_id, &e2ee_key);
         control_room
             .send(RoomMessageEventContent::text_plain(format!(
-                "通話roomを作成しました。\n{link}\n\n閉じる: call close {room_id}"
+                "通話を作成しました（{name}）。\n{link}\n\n閉じる: call close {room_id}"
             )))
             .await?;
         Ok(())
     }
 
-    pub(crate) async fn close(&self, room_id: &OwnedRoomId) -> Result<()> {
+    pub(crate) async fn close(&self, room_id: &str) -> Result<()> {
         self.close_with_reason(room_id, CloseReason::Manual).await
     }
 
-    async fn close_with_reason(&self, room_id: &OwnedRoomId, reason: CloseReason) -> Result<()> {
-        let _guard = self.close_lock.lock().await;
-        let Some(call) = self.calls.get(room_id.as_str()).await else {
-            return Ok(());
+    async fn close_with_reason(&self, room_id: &str, reason: CloseReason) -> Result<()> {
+        let (call, delete_result) = {
+            let _guard = self.close_lock.lock().await;
+            let Some(call) = self.calls.remove(room_id).await? else {
+                return Ok(());
+            };
+            let delete_result = self.livekit.delete_room(room_id).await;
+            (call, delete_result)
         };
-        let Some(room) = self.matrix.get_room(room_id) else {
-            bail!("managed call room {room_id} is unavailable");
-        };
-        if room.state() == RoomState::Left {
-            self.calls.remove(room_id.as_str()).await?;
-            let dm = call
-                .control_room_id
-                .parse::<OwnedRoomId>()
-                .ok()
-                .and_then(|room_id| self.matrix.get_room(&room_id));
-            self.settle_guest_registration(dm.as_ref()).await;
-            return Ok(());
+
+        if let Err(error) = &delete_result {
+            eprintln!("failed to delete LiveKit room {room_id}: {error:#}");
         }
 
-        room.send_state_event(RoomJoinRulesEventContent::new(JoinRule::Invite))
-            .await
-            .context("seal call room")?;
-        // Fetch after sealing so a join accepted just before the change is not missed.
-        for member in room.members(RoomMemberships::JOIN).await? {
-            if member.user_id().as_str().ends_with(GUEST_SERVER_SUFFIX) {
-                room.kick_user(member.user_id(), Some("Temporary call room closed"))
-                    .await
-                    .with_context(|| format!("remove guest {}", member.user_id()))?;
+        if let Ok(control_room_id) = call.control_room_id.parse::<OwnedRoomId>()
+            && let Some(dm) = self.matrix.get_room(&control_room_id)
+        {
+            if delete_result.is_err() {
+                let _ = dm
+                    .send(RoomMessageEventContent::text_plain(
+                        "注意: LiveKit上の通話切断に失敗しました（新規参加は停止済み）。",
+                    ))
+                    .await;
             }
-        }
-
-        let control_room_id: OwnedRoomId = call
-            .control_room_id
-            .parse()
-            .context("invalid persisted control room ID")?;
-        let dm = self
-            .matrix
-            .get_room(&control_room_id)
-            .context("control DM room is unavailable")?;
-        let txn_id: OwnedTransactionId = format!("call-close-{room_id}-{}", call.created_at).into();
-        room.leave().await.context("leave closed call room")?;
-        // Deletion does not federate; keep tracking cleanup independent of this purge.
-        if let Err(error) = self.delete_main_room(room_id).await {
-            eprintln!("failed to purge closed call room {room_id}: {error:#}");
+            let txn_id: OwnedTransactionId =
+                format!("call-close-{room_id}-{}", call.created_at).into();
             let _ = dm
-                .send(RoomMessageEventContent::text_plain(
-                    "注意: 閉鎖したroomのデータ削除に失敗しました。",
-                ))
+                .send(RoomMessageEventContent::text_plain(format!(
+                    "通話「{}」({room_id}) を閉鎖しました（{}）。",
+                    call.name,
+                    reason.description()
+                )))
+                .with_transaction_id(txn_id)
                 .await;
         }
-        self.calls.remove(room_id.as_str()).await?;
-        self.settle_guest_registration(Some(&dm)).await;
-        let _ = dm
-            .send(RoomMessageEventContent::text_plain(format!(
-                "通話room {room_id} を閉鎖しました（{}）。",
-                reason.description()
-            )))
-            .with_transaction_id(txn_id)
-            .await;
         Ok(())
     }
 
@@ -419,19 +271,17 @@ impl CallService {
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
-                _ = interval.tick() => self.reconcile_all().await,
-                _ = shutdown.changed() => break,
+                _ = interval.tick() => self.reconcile_expired().await,
+                _ = shutdown.changed() => {
+                    if *shutdown.borrow() {
+                        break;
+                    }
+                }
             }
         }
     }
 
-    async fn reconcile_all(&self) {
-        // Do not close the gate between a concurrent create's open and insert.
-        {
-            let _guard = self.close_lock.lock().await;
-            self.settle_guest_registration(None).await;
-        }
-
+    async fn reconcile_expired(&self) {
         let now = match now_secs() {
             Ok(now) => now,
             Err(error) => {
@@ -440,73 +290,32 @@ impl CallService {
             }
         };
         for (room_id, call) in self.calls.snapshot().await {
-            if now.saturating_sub(call.created_at) < MAX_ROOM_AGE_SECS {
+            if !call.is_expired(now) {
                 continue;
             }
-            let result = async {
-                let room_id: OwnedRoomId = room_id.parse().context("invalid managed room ID")?;
-                self.close_with_reason(&room_id, CloseReason::MaxAge).await
-            }
-            .await;
-            if let Err(error) = result {
-                eprintln!("failed to close expired call room {room_id}: {error:#}");
+            if let Err(error) = self.close_with_reason(&room_id, CloseReason::MaxAge).await {
+                eprintln!("failed to close expired call {room_id}: {error:#}");
             }
         }
     }
+}
 
-    async fn delete_main_room(&self, room_id: &OwnedRoomId) -> Result<()> {
-        // v1 purges synchronously by default.
-        let url = format!(
-            "{ADMIN_ROOMS_API}/{}",
-            encode_fragment_component(room_id.as_str()),
-        );
-        self.http
-            .delete(url)
-            .bearer_auth(self.access_token.as_ref())
-            .json(&json!({}))
-            .send()
-            .await
-            .context("call purge-room API")?
-            .error_for_status()
-            .context("purge-room API rejected request")?;
-        Ok(())
-    }
+pub(crate) fn is_valid_room_id(room_id: &str) -> bool {
+    (16..=64).contains(&room_id.len())
+        && room_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
 
-    async fn settle_guest_registration(&self, dm: Option<&Room>) {
-        if !self.calls.snapshot().await.is_empty() {
-            return;
-        }
-        if let Err(error) = self.set_guest_registration(false).await {
-            eprintln!("failed to close guest registration: {error:#}");
-            if let Some(dm) = dm {
-                let _ = dm
-                    .send(RoomMessageEventContent::text_plain(
-                        "注意: guest homeserverの登録閉鎖に失敗しました。",
-                    ))
-                    .await;
-            }
-            return;
-        }
-        if let Some(registration) = &self.guest
-            && let Err(error) = registration.deactivate_non_admin_users().await
-        {
-            eprintln!("failed to deactivate guest users: {error:#}");
-            if let Some(dm) = dm {
-                let _ = dm
-                    .send(RoomMessageEventContent::text_plain(
-                        "注意: guest accountの無効化に失敗しました。",
-                    ))
-                    .await;
-            }
-        }
+pub(crate) fn validate_participant_name(raw: &str) -> std::result::Result<&str, &'static str> {
+    let name = raw.trim();
+    if name.is_empty() {
+        return Err("Display name is required");
     }
-
-    async fn set_guest_registration(&self, open: bool) -> Result<()> {
-        match &self.guest {
-            Some(registration) => registration.set_open(open).await,
-            None => Ok(()),
-        }
+    if name.chars().count() > 64 || name.chars().any(char::is_control) {
+        return Err("Display name must be 64 characters or fewer without control characters");
     }
+    Ok(name)
 }
 
 pub(crate) fn parse_call_name(body: &str) -> Result<Option<&str>> {
@@ -523,34 +332,19 @@ pub(crate) fn parse_call_name(body: &str) -> Result<Option<&str>> {
     Ok(Some(name))
 }
 
-pub(crate) fn parse_close_room(body: &str) -> Result<Option<OwnedRoomId>> {
+pub(crate) fn parse_close_room(body: &str) -> Result<Option<&str>> {
     let Some(room_id) = body.strip_prefix("call close ") else {
         return Ok(None);
     };
-    Ok(Some(room_id.trim().parse().context(
-        "call closeには有効なroom IDを指定してください",
-    )?))
+    let room_id = room_id.trim();
+    if !is_valid_room_id(room_id) {
+        bail!("call closeには有効な通話IDを指定してください");
+    }
+    Ok(Some(room_id))
 }
 
-fn encode_fragment_component(value: &str) -> String {
-    url::form_urlencoded::byte_serialize(value.as_bytes())
-        .collect::<String>()
-        .replace('+', "%20")
-}
-
-fn call_url(name: &str, room_id: &str) -> String {
-    let query = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("roomId", room_id)
-        .append_pair("viaServers", MAIN_SERVER)
-        .finish();
-    format!(
-        "{CALL_BASE}#/{name}?{query}",
-        name = encode_fragment_component(name)
-    )
-}
-
-fn raw<T>(value: &Value) -> Result<Raw<T>> {
-    Raw::from_json_string(value.to_string()).context("encode raw Matrix event content")
+fn call_url(room_id: &str, e2ee_key: &str) -> String {
+    format!("{MEET_BASE}{room_id}#{e2ee_key}")
 }
 
 #[cfg(test)]
@@ -564,26 +358,18 @@ mod tests {
             Some("Weekly call")
         );
         assert_eq!(
-            parse_close_room("call close !abc:matrix.odarah.org")
-                .unwrap()
-                .unwrap()
-                .as_str(),
-            "!abc:matrix.odarah.org"
+            parse_close_room("call close AbCdEfGhIjKlMnOpQrStUv").unwrap(),
+            Some("AbCdEfGhIjKlMnOpQrStUv")
         );
         assert!(parse_call_name("call create   ").is_err());
         assert!(parse_close_room("call close nope").is_err());
+        assert!(parse_close_room("call close ../etc/passwd").is_err());
     }
 
     #[test]
-    fn leaves_url_safe_sentinel_tokens_untouched() {
-        assert_eq!(encode_fragment_component("abc123XYZ"), "abc123XYZ");
-    }
-
-    #[test]
-    fn generates_element_call_link() {
-        assert_eq!(
-            call_url("相談 会", "!abc:matrix.odarah.org"),
-            "https://guest.matrix.odarah.org/room/#/%E7%9B%B8%E8%AB%87%20%E4%BC%9A?roomId=%21abc%3Amatrix.odarah.org&viaServers=matrix.odarah.org"
-        );
+    fn validates_participant_names() {
+        assert_eq!(validate_participant_name("  Alice  ").unwrap(), "Alice");
+        assert!(validate_participant_name("   ").is_err());
+        assert!(validate_participant_name("bad\nname").is_err());
     }
 }

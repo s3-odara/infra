@@ -93,6 +93,7 @@ guests = {
       "10.77.3.0",
       "10.77.3.2-10.77.3.9",
       "10.77.3.12-10.77.3.13",
+      "10.77.3.17",
       "10.77.3.19-10.77.3.255",
     ]
   }
@@ -111,40 +112,18 @@ guests = {
         port     = 8008
         source   = "10.77.3.13/32"
       },
-    ]
-    denied_egress = [
-      "10.77.3.0",
-      "10.77.3.2-10.77.3.12",
-      "10.77.3.14-10.77.3.16",
-      "10.77.3.18-10.77.3.255",
-    ]
-  }
-
-  tuwunel-guest = {
-    image         = "images:nixos/unstable"
-    ipv4          = "10.77.3.17"
-    cpu_allowance = "50ms/100ms"
-    memory        = "1GiB"
-    disk_size     = "5GiB"
-
-    public_ports = []
-    private_ports = [
+      # Caddy (nginx, .13) proxies meet.odarah.org /api/rooms/* to matrix-bot
       {
         protocol = "tcp"
-        port     = 8008
+        port     = 8081
         source   = "10.77.3.13/32"
       },
-      # matrix-bot (on tuwunel, .14) toggles registration via the Admin API
-      {
-        protocol = "tcp"
-        port     = 8008
-        source   = "10.77.3.14/32"
-      },
     ]
     denied_egress = [
       "10.77.3.0",
       "10.77.3.2-10.77.3.12",
-      "10.77.3.14-10.77.3.255",
+      "10.77.3.14",
+      "10.77.3.16-10.77.3.255",
     ]
   }
 
@@ -236,6 +215,12 @@ guests = {
         protocol = "tcp"
         port     = 7880
         source   = "10.77.3.13/32"
+      },
+      # matrix-bot (on tuwunel, .14) manages Meet rooms via LiveKit RoomService API
+      {
+        protocol = "tcp"
+        port     = 7880
+        source   = "10.77.3.14/32"
       },
     ]
     denied_egress = [

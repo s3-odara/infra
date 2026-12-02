@@ -43,6 +43,7 @@ run "plan" {
         cidrhost(var.network_ipv4, 0),
         "${cidrhost(var.network_ipv4, 2)}-${cidrhost(var.network_ipv4, 9)}",
         "${cidrhost(var.network_ipv4, 12)}-${cidrhost(var.network_ipv4, 13)}",
+        cidrhost(var.network_ipv4, 17),
         "${cidrhost(var.network_ipv4, 19)}-${cidrhost(var.network_ipv4, -1)}",
       ]),
       false,

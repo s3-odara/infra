@@ -69,7 +69,7 @@
 
 :80 {
 	import access_log
-	@known host odarah.org matrix.odarah.org cinny.matrix.odarah.org element.matrix.odarah.org guest.matrix.odarah.org rtc.matrix.odarah.org sable.matrix.odarah.org push.matrix.odarah.org dav.odarah.org xmpp.odarah.org conference.xmpp.odarah.org share.xmpp.odarah.org turn.odarah.org
+	@known host odarah.org matrix.odarah.org cinny.matrix.odarah.org element.matrix.odarah.org meet.odarah.org rtc.matrix.odarah.org sable.matrix.odarah.org push.matrix.odarah.org dav.odarah.org xmpp.odarah.org conference.xmpp.odarah.org share.xmpp.odarah.org turn.odarah.org
 	redir @known https://{host}{uri} 308
 	respond 404
 }
@@ -227,201 +227,49 @@ https://matrix.odarah.org:8447 {
 	}
 }
 
-https://guest.matrix.odarah.org:8447 {
+https://meet.odarah.org:8447 {
 	import web_https
-	log guest_registration {
-		no_hostname
-		output file /var/log/caddy/guest-registration.log {
-			roll_size 10MiB
-			roll_uncompressed
-			roll_keep 14
-			roll_keep_for 48h
-		}
-		format filter {
-			wrap json
-			fields {
-				request>headers delete
-				request>uri delete
-				resp_headers delete
-			}
-		}
-	}
-	root * @ELEMENT_CALL_ROOT@
+	root * @MEET_ROOT@
 	import client_security DENY
 	header {
-		Content-Security-Policy "@ELEMENT_CALL_CSP@"
-		Cache-Control no-cache
+		Content-Security-Policy "@MEET_CSP@"
+		?Cache-Control no-cache
 	}
 
 	route {
-		@client_well_known path /.well-known/matrix/client
-		handle @client_well_known {
-			header {
-				Content-Type application/json
-				Access-Control-Allow-Origin "*"
-				Cache-Control no-store
-			}
-			respond `{"m.homeserver":{"base_url":"https://guest.matrix.odarah.org"}}` 200
-		}
-
-		@server_well_known path /.well-known/matrix/server
-		handle @server_well_known {
-			header {
-				Content-Type application/json
-				Cache-Control no-store
-			}
-			respond `{"m.server":"guest.matrix.odarah.org:443"}` 200
-		}
-
-		@guest_federation path_regexp ^/_matrix/(?:federation|key)/
-		handle @guest_federation {
-			request_body {
-				max_size 16777216
-			}
-			reverse_proxy 10.77.3.17:8008 {
-				import matrix_proxy 60s
-			}
-		}
-
-		# Block before rate_limit so rejected IPs do not consume the shared quota.
-		@guest_registration_blocked {
-			method POST
-			path /_matrix/client/r0/register /_matrix/client/v3/register
-			file {
-				root /var/lib/guest-registration-blocklist
-				try_files /{http.request.remote.host}
-			}
-		}
-		route @guest_registration_blocked {
-			log_name guest_registration
-			respond 429
-		}
-
 		rate_limit {
-			zone guest_registration_ip {
+			zone meet_api_ip {
 				match {
-					method POST
-					path /_matrix/client/r0/register /_matrix/client/v3/register
+					path /api/rooms/*
 				}
 				key {http.request.remote.host}
-				events 10
-				window 10m
-			}
-			zone guest_registration_global {
-				match {
-					method POST
-					path /_matrix/client/r0/register /_matrix/client/v3/register
-				}
-				key global
-				events 40
-				window 20s
-			}
-			zone guest_username_ip {
-				match {
-					method GET
-					path /_matrix/client/r0/register/available /_matrix/client/v3/register/available
-				}
-				key {http.request.remote.host}
-				events 10
-				window 5s
+				events 30
+				window 5m
 			}
 		}
 
-		@guest_register {
-			method POST
-			path /_matrix/client/r0/register /_matrix/client/v3/register
-		}
-		handle @guest_register {
-			log_name guest_registration
-			request_body {
-				max_size 32768
-			}
-			reverse_proxy 10.77.3.17:8008 {
-				import matrix_proxy 60s
-			}
-		}
-
-		@guest_available {
-			method GET
-			path /_matrix/client/r0/register/available /_matrix/client/v3/register/available
-		}
-		handle @guest_available {
+		@meet_api path /api/rooms/*
+		handle @meet_api {
 			request_body {
 				max_size 8192
 			}
-			reverse_proxy 10.77.3.17:8008 {
-				import matrix_proxy 60s
+			reverse_proxy 10.77.3.14:8081 {
+				transport http {
+					dial_timeout 5s
+					response_header_timeout 15s
+				}
 			}
 		}
 
-		@guest_get {
-			method GET
-			path_regexp ^/_matrix/client/(?:versions|(?:r0|v3)/(?:sync|capabilities|pushrules/|voip/turnServer|room_keys/version|user/[^/]+/filter/[^/]+)|v1/(?:media/(?:download|thumbnail)/[^/]+/[^/]+|rtc/transports)|unstable/org[.]matrix[.]msc4143/rtc/transports|unstable/im[.]nheko[.]summary/(?:summary/.*|rooms/.*/summary))$
-		}
-		@guest_sync path /_matrix/client/r0/sync /_matrix/client/v3/sync
-		handle @guest_get {
-			request_body {
-				max_size 1048576
-			}
-			reverse_proxy @guest_sync 10.77.3.17:8008 {
-				import matrix_proxy 120s
-			}
-			reverse_proxy 10.77.3.17:8008 {
-				import matrix_proxy 60s
-			}
-		}
-
-		@guest_post {
-			method POST
-			path_regexp ^/_matrix/client/(?:(?:r0|v3)/(?:refresh|logout|user/[^/]+/filter|keys/(?:upload|query|claim|signatures/upload)|join/.*|rooms/[^/]+/(?:join|leave))|unstable/org[.]matrix[.]msc4140/delayed_events/[^/]+(?:/(?:cancel|restart|send))?|(?:v1|unstable/io[.]element[.]msc4195)/rtc/livekit/(?:get_token|delegate_delayed_leave))$
-		}
-		handle @guest_post {
-			request_body {
-				max_size 1048576
-			}
-			reverse_proxy 10.77.3.17:8008 {
-				import matrix_proxy 60s
-			}
-		}
-
-		@guest_put {
-			method PUT
-			path_regexp ^/_matrix/client/(?:r0|v3)/(?:profile/[^/]+/displayname|sendToDevice/[^/]+/[^/]+|rooms/[^/]+/state/org[.]matrix[.]msc3401[.]call[.]member/.*)$
-		}
-		handle @guest_put {
-			request_body {
-				max_size 1048576
-			}
-			reverse_proxy 10.77.3.17:8008 {
-				import matrix_proxy 60s
-			}
-		}
-
-		@guest_client path_regexp ^/_matrix/client/
-		respond @guest_client 403
-
-		@guest_config path /config.json
-		handle @guest_config {
-			header Cache-Control no-store
+		@meet_assets path /assets/*
+		handle @meet_assets {
 			file_server {
 				precompressed br gzip
 			}
 		}
-		@guest_assets path /assets/*
-		handle @guest_assets {
-			header Cache-Control "public, max-age=31536000, immutable"
-			file_server {
-				precompressed br gzip
-			}
-		}
-		@index path /index.html
-		handle @index {
-			file_server {
-				precompressed br gzip
-			}
-		}
+
 		handle {
-			try_files {path} {path}/ /index.html
+			try_files {path} /index.html
 			file_server {
 				precompressed br gzip
 			}

@@ -42,7 +42,9 @@ in
         chain output {
           type filter hook output priority filter; policy accept;
 
-          meta skuid "matrix-bot" ip daddr { 127.0.0.1, 10.77.3.17 } tcp dport 8008 counter accept
+          meta skuid "matrix-bot" ip daddr 127.0.0.1 tcp dport 8008 counter accept
+          meta skuid "matrix-bot" ip daddr 10.77.3.15 tcp dport 7880 counter accept
+          meta skuid "matrix-bot" ip daddr 10.77.3.13 tcp sport 8081 ct direction reply counter accept
           meta skuid "matrix-bot" counter reject with icmpx type admin-prohibited
         }
       '';
@@ -320,8 +322,6 @@ in
       restic_repository_password = { };
       matrix_bot_device_id = { };
       matrix_bot_access_token = { };
-      guest_registration_admin_token = { };
-      guest_registration_sentinel = { };
       livekit_api_secret = { };
     };
 
@@ -351,8 +351,11 @@ in
           MATRIX_USER_ID=@invite-bot:matrix.odarah.org
           MATRIX_DEVICE_ID=${config.sops.placeholder.matrix_bot_device_id}
           MATRIX_ACCESS_TOKEN=${config.sops.placeholder.matrix_bot_access_token}
-          GUEST_ADMIN_ACCESS_TOKEN=${config.sops.placeholder.guest_registration_admin_token}
-          GUEST_SENTINEL_TOKEN=${config.sops.placeholder.guest_registration_sentinel}
+          LIVEKIT_API_KEY=${livekitApiKey}
+          LIVEKIT_API_SECRET=${config.sops.placeholder.livekit_api_secret}
+          LIVEKIT_API_URL=http://10.77.3.15:7880
+          LIVEKIT_WS_URL=${livekitUrl}
+          MEET_LISTEN_ADDR=10.77.3.14:8081
         '';
         owner = "matrix-bot";
         group = "matrix-bot";
