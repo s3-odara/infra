@@ -408,6 +408,10 @@ in
     AccuracySec = "1s";
   };
 
+  # All mounts are declared explicitly via disko/fstab; disable implicit GPT
+  # partition auto-discovery (e.g. stale swap partitions).
+  boot.kernelParams = [ "systemd.gpt_auto=0" ];
+
   # The host kernels use CONFIG_MODULES=n.
   boot.modprobeConfig.enable = false;
 
