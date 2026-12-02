@@ -96,6 +96,13 @@
 - 撤去条件: upstreamが空のmodule treeを扱えるようになったとき。
 - 導入コミット: `d6fd809` (`fix: handle empty kernel module tree with CONFIG_MODULES=n`)
 
+### Virtual Swap Space導入までディスクレスzswapの代わりにzramを使う
+
+- 実装: `modules/host/default.nix`の`zramSwap.enable = true`、`hosts/{aracha-ovh,mecha-vultr,tencha-conoha}/{disko.nix,kernel.nix,kernel.config}`
+- 理由: `CONFIG_SYSVIPC=n`と`CONFIG_DM_CRYPT=n`（`CONFIG_MD=n`）を両立するために`randomEncryption`付きディスクswapを廃止したが、現行カーネルのzswapはバックエンドとなるディスクswapなしで単独動作できない。
+- 対応: zswapを無効化し、`CONFIG_ZRAM=y`（`zstd`）によるメモリ内圧縮swap（zram）を使用する。
+- 撤去条件: LinuxカーネルにVirtual Swap Spaceが正式導入され、ディスクレスzswapへ移行・動作確認できたとき。
+
 ### Incus guestの再起動先を現在のNixOS generationへ更新する
 
 - 実装: `modules/guest/default.nix:33-36`

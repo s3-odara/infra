@@ -13,14 +13,6 @@
           size = "1M";
           type = "EF02";
         };
-        swap = {
-          size = "4G";
-
-          content = {
-            type = "swap";
-            randomEncryption = true;
-          };
-        };
         root = {
           size = "100%";
 

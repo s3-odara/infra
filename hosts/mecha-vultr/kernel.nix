@@ -51,13 +51,9 @@ let
   # Kernel interfaces required by the NixOS/systemd userspace baseline.
   requiredSystemBuiltins = [
     "AUTOFS_FS"
-    "BLK_DEV_DM"
     "CGROUPS"
-    "CRYPTO_AES"
     "CRYPTO_HMAC"
     "CRYPTO_SHA256"
-    "CRYPTO_XTS"
-    "DM_CRYPT"
     "DMIID"
     "EPOLL"
     "FHANDLE"
@@ -72,6 +68,8 @@ let
     "TMPFS_POSIX_ACL"
     "TMPFS_XATTR"
     "UNIX"
+    "ZRAM"
+    "ZRAM_BACKEND_ZSTD"
   ];
 
   # Incus containers, nftables networking, and WireGuard.
@@ -169,7 +167,9 @@ let
   # Intentionally removed kernel interfaces and dynamic extension mechanisms.
   requiredDisabled = [
     "AF_UNIX_OOB"
+    "AIO"
     "BINFMT_MISC"
+    "BLK_DEV_DM"
     "BLK_DEV_WRITE_MOUNTED"
     "BPF_SYSCALL"
     "CACHESTAT_SYSCALL"
@@ -178,6 +178,7 @@ let
     "CROSS_MEMORY_ATTACH"
     "DEVMEM"
     "DEVKMEM"
+    "DM_CRYPT"
     "FTRACE"
     "FUSE_PASSTHROUGH"
     "GPIO_CDEV"
@@ -189,6 +190,7 @@ let
     "KEXEC"
     "KEXEC_FILE"
     "KPROBES"
+    "MD"
     "MODIFY_LDT_SYSCALL"
     "MODULES"
     "MODULE_SIG"
@@ -200,9 +202,11 @@ let
     "SGETMASK_SYSCALL"
     "SLAB_MERGE_DEFAULT"
     "SYSCALL_USER_DISPATCH"
+    "SYSVIPC"
     "TASKSTATS"
     "USERFAULTFD"
     "X86_X32_ABI"
+    "ZSWAP"
   ];
 
   # Normalize the checked-in config against the same source, patches, compiler,
