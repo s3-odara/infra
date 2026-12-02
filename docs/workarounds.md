@@ -48,13 +48,6 @@
 - 撤去条件: Tuwunelが[自動media retention（#546）](https://github.com/matrix-construct/tuwunel/issues/546)を実装し、外部の定期削除が不要になったとき。
 - 導入コミット: `3003cc4` (`feat(tuwunel): prune remote media`)
 
-### ゲスト通話ルームの参加状態はstate event互換を維持する
-
-- 実装: `packages/matrix-bot/src/call.rs`の`RTC_MEMBER_EVENT`、`guests/nginx/Caddyfile`の`@guest_put`
-- 理由: `matrix-bot`が作成する通話ルームはE2EE有効のため、Sticky Events (MSC4354) による通話メンバーシップは`m.room.encrypted`として送信される。`m.room.encrypted`を許可するとゲストからの通常チャット投稿と区別できず、`guest.matrix.odarah.org`の最小許可方針と両立しない。また、Sliding SyncクライアントのSticky Events対応も未完である。
-- 対応: ゲスト通話では従来のroom state event (`org.matrix.msc3401.call.member`) のみ許可し、`guest.matrix.odarah.org`で`/rooms/*/send/...`は開けない（`matrix.odarah.org`の通常ユーザー間ではSticky Eventsを利用可能）。
-- 撤去条件: 通話メンバーシップのSticky EventsがE2EEルームでも平文送信される等、チャット投稿と分離したまま全対応クライアントでSticky Events専用へ移行できるようになったとき。
-
 ## NixOS・build toolへの適応
 
 ### Prosodyの証明書探索先を絶対pathで指定する
@@ -68,7 +61,7 @@
 
 - 実装: `flake.nix`の`tuwunel` inputと`matrixTuwunelUpstream`
 - 理由: nixpkgsの`matrix-tuwunel`がまだ1.9.4のため、2.1.0の上流package定義を一時的に使用する。
-- 対応: v2.1.0のcommit `4b0d90d9743e3f084815b37dcd986bb7efcea1fd`と上流の依存lockを固定し、両ゲストの`services.matrix-tuwunel.package`へ適用する。nixpkgs 1.9.4向けのAWS-LC・jemalloc overrideは適用しない。
+- 対応: v2.1.0のcommit `4b0d90d9743e3f084815b37dcd986bb7efcea1fd`と上流の依存lockを固定し、`tuwunel`ゲストの`services.matrix-tuwunel.package`へ適用する。nixpkgs 1.9.4向けのAWS-LC・jemalloc overrideは適用しない。
 - キャッシュ: 上流のsubstituter・公開鍵は追加しない。既存のCIでbuildし、自分のCachixへ署名付きclosureをpushする。`scripts/ci/install-nix.sh`は`accept-flake-config = false`を明示する。
 - 撤去条件: nixpkgsが2.1.0以降を提供し、必要なfeature（特にOIDC）とbuild・動作を確認できたとき。
 
@@ -258,6 +251,7 @@
 
 次のworkaroundは現行構成から撤去済み。
 
+- ゲスト通話ルームの参加状態はstate event互換を維持する — ゲスト通話を`meet.odarah.org`（LiveKit Meet）へ移行し、`tuwunel-guest` / `guest.matrix.odarah.org`を廃止したため撤去。
 - Sableの検索辞書を同一オリジンから配信する — v26.11.5で上流がJieba辞書のダウンロードを廃止し、システムの単語分割へ移行したため撤去。
 - Sable 2.3.9のCargo vendor hash補正 — v26.11.0への更新に伴い、2.3.9限定のoverrideを撤去。sable v26.11でビルドを確認。
 

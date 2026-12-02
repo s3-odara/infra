@@ -193,16 +193,6 @@
           ];
         };
 
-        tuwunel-guest = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs.configurationName = "tuwunel-guest";
-          modules = [
-            ./modules/guest
-            matrixTuwunelUpstream
-            ./guests/tuwunel-guest/configuration.nix
-          ];
-        };
-
         sygnal = nixpkgs.lib.nixosSystem {
           system = "x86_64-linux";
           specialArgs.configurationName = "sygnal";

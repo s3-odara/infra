@@ -2,7 +2,6 @@
   pkgs,
   sable-unwrapped,
   matrixHost,
-  guestMatrixHost,
   rtcHost,
   pushHost,
 }:
@@ -10,6 +9,7 @@
 let
   pushClientConfig = builtins.fromJSON (builtins.readFile ../../packages/sygnal/client-config.json);
   webClientHtml = pkgs.callPackage ../../packages/web-client-html/package.nix { };
+  meetWebUncompressed = pkgs.callPackage ../../packages/meet-web/package.nix { };
 
   # Fixed styles injected by react-colorful and the patched drag-and-drop fix.
   # PDF.js only injects a font stylesheet when document.fonts is unavailable;
@@ -77,10 +77,21 @@ let
     frameAncestors = "'self'";
     frameSrc = "'self' blob:";
   };
-  elementCallCsp = clientCsp {
-    homeserver = null; # Served on guestMatrixHost ('self').
-    frameSrc = null; # Fall back to default-src 'none'.
-  };
+  meetCsp = builtins.concatStringsSep "; " [
+    "default-src 'none'"
+    "base-uri 'none'"
+    "object-src 'none'"
+    "form-action 'self'"
+    "frame-ancestors 'none'"
+    "script-src 'self'"
+    "script-src-attr 'none'"
+    "style-src 'self'"
+    "style-src-attr 'none'"
+    "worker-src 'self'"
+    "img-src 'self'"
+    "media-src 'self' blob:"
+    "connect-src 'self' https://${rtcHost} wss://${rtcHost}"
+  ];
 
   # Hash the served document(s), keeping hashes inside the script-src directive.
   writeCsp =
@@ -175,27 +186,13 @@ let
     element_call = {
       disable = false;
       use_exclusively = true;
-      guest_spa_url = "https://${guestMatrixHost}";
     };
   };
   elementConfigFile = pkgs.writeText "element-config.json" (builtins.toJSON elementConfig);
-  elementCallConfig = {
-    default_server_config."m.homeserver" = {
-      base_url = "https://${guestMatrixHost}";
-      server_name = guestMatrixHost;
-    };
-  };
-  elementCallConfigFile = pkgs.writeText "element-call-config.json" (
-    builtins.toJSON elementCallConfig
-  );
-  elementCall = pkgs.runCommand "element-call-${pkgs.element-call.version}-odarah" { } ''
+  meet = pkgs.runCommand "meet-odarah" { } ''
     mkdir -p "$out"
-    cp -R ${pkgs.element-call}/. "$out/"
+    cp -R ${meetWebUncompressed}/. "$out/"
     chmod -R u+w "$out"
-    cp ${elementCallConfigFile} "$out/config.json"
-    cp ${./element-call-guest-only.css} "$out/guest-only.css"
-    substituteInPlace "$out/index.html" \
-      --replace-fail '</head>' '<link rel="stylesheet" href="/guest-only.css"></head>'
     ${precompressStaticAssets} "$out"
   '';
   element =
@@ -240,11 +237,7 @@ let
       output = ''"$out/element-embedded-call.csp"'';
       policy = elementCsp;
     }}
-    ${writeCsp {
-      html = "${elementCall}/index.html";
-      output = ''"$out/element-call.csp"'';
-      policy = elementCallCsp;
-    }}
+    printf '%s\n' "${meetCsp}" > "$out/meet.csp"
   '';
 in
 {
@@ -252,7 +245,7 @@ in
     sable
     cinny
     element
-    elementCall
+    meet
     cspPolicies
     ;
 }

@@ -8,12 +8,11 @@
 }:
 
 let
-  oneshotHardening = import ../../modules/guest/oneshot-hardening.nix;
   odarahHost = "odarah.org";
   matrixHost = "matrix.odarah.org";
   cinnyHost = "cinny.matrix.odarah.org";
   elementHost = "element.matrix.odarah.org";
-  guestMatrixHost = "guest.matrix.odarah.org";
+  meetHost = "meet.odarah.org";
   rtcHost = "rtc.matrix.odarah.org";
   sableHost = "sable.matrix.odarah.org";
   pushHost = "push.matrix.odarah.org";
@@ -28,7 +27,6 @@ let
   '';
   prosodyAddress = "10.77.3.10";
   tuwunelAddress = "10.77.3.14";
-  guestTuwunelAddress = "10.77.3.17";
   rtcAddress = "10.77.3.15";
   sygnalAddress = "10.77.3.16";
   radicaleAddress = "10.77.3.18";
@@ -56,7 +54,6 @@ let
       pkgs
       sable-unwrapped
       matrixHost
-      guestMatrixHost
       rtcHost
       pushHost
       ;
@@ -71,7 +68,7 @@ let
     substitute ${./Caddyfile} "$out" \
       --subst-var-by ODARAH_LANDING_ROOT ${lib.escapeShellArg (toString odarahLandingRoot)} \
       --subst-var-by MATRIX_LANDING_ROOT ${lib.escapeShellArg (toString matrixLandingRoot)} \
-      --subst-var-by ELEMENT_CALL_ROOT ${lib.escapeShellArg (toString webClients.elementCall)} \
+      --subst-var-by MEET_ROOT ${lib.escapeShellArg (toString webClients.meet)} \
       --subst-var-by CINNY_ROOT ${lib.escapeShellArg (toString webClients.cinny)} \
       --subst-var-by ELEMENT_ROOT ${lib.escapeShellArg (toString webClients.element)} \
       --subst-var-by SABLE_ROOT ${lib.escapeShellArg (toString webClients.sable)} \
@@ -82,7 +79,7 @@ let
       --subst-var-by CINNY_CALL_CSP "$(<${webClients.cspPolicies}/cinny-call.csp)" \
       --subst-var-by ELEMENT_CSP "$(<${webClients.cspPolicies}/element.csp)" \
       --subst-var-by ELEMENT_EMBEDDED_CALL_CSP "$(<${webClients.cspPolicies}/element-embedded-call.csp)" \
-      --subst-var-by ELEMENT_CALL_CSP "$(<${webClients.cspPolicies}/element-call.csp)"
+      --subst-var-by MEET_CSP "$(<${webClients.cspPolicies}/meet.csp)"
   '';
   caddyRuntimeConfig =
     pkgs.runCommand "caddy-runtime.json" { nativeBuildInputs = [ caddyPackage ]; }
@@ -113,7 +110,7 @@ in
         odarahHost
         cinnyHost
         elementHost
-        guestMatrixHost
+        meetHost
         rtcHost
         sableHost
         pushHost
@@ -180,7 +177,7 @@ in
 
         chain caddy_egress {
           ct direction reply counter accept
-          ip daddr { ${tuwunelAddress}, ${guestTuwunelAddress} } tcp dport 8008 counter accept
+          ip daddr ${tuwunelAddress} tcp dport { 8008, 8081 } counter accept
           ip daddr ${rtcAddress} tcp dport 7880 counter accept
           ip daddr ${sygnalAddress} tcp dport 5000 counter accept
           ip daddr ${radicaleAddress} tcp dport 5232 counter accept
@@ -260,7 +257,7 @@ in
         # Keep @chown: Caddy's file logger can preserve ownership on rotation.
         "~@aio @debug @ipc @keyring @mount @setuid capset name_to_handle_at userfaultfd"
       ];
-      # Leave the ACME certificate and guest-registration blocklist readable.
+      # Leave the ACME certificate readable.
       InaccessiblePaths = [
         "-/run/secrets"
         "-/run/secrets.d"
@@ -269,38 +266,6 @@ in
         "-/var/lib/nginx"
         "-/var/log/nginx"
       ];
-    };
-  };
-
-  systemd.services.guest-registration-blocklist = {
-    description = "Refresh the guest registration IP blocklist";
-    after = [ "caddy.service" ];
-    serviceConfig = oneshotHardening.base // {
-      Type = "oneshot";
-      User = config.services.caddy.user;
-      Group = config.services.caddy.group;
-      StateDirectory = "guest-registration-blocklist";
-      StateDirectoryMode = "0700";
-      ExecStart = "${pkgs.python3Minimal}/bin/python3 ${./update-guest-registration-blocklist.py} /var/log/caddy/guest-registration.log /var/lib/guest-registration-blocklist";
-      InaccessiblePaths = [
-        "-/run/caddy"
-        "-/run/secrets"
-        "-/var/lib/acme"
-        "-/var/lib/caddy"
-      ];
-      PrivateNetwork = true;
-      RestrictAddressFamilies = [ "AF_UNIX" ];
-      Nice = 10;
-      MemoryMax = "128M";
-      TasksMax = 16;
-    };
-  };
-
-  systemd.timers.guest-registration-blocklist = {
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnBootSec = "5min";
-      OnUnitActiveSec = "1h";
     };
   };
 
@@ -326,7 +291,7 @@ in
         ${matrixHost} 127.0.0.1:8447;
         ${cinnyHost} 127.0.0.1:8447;
         ${elementHost} 127.0.0.1:8447;
-        ${guestMatrixHost} 127.0.0.1:8447;
+        ${meetHost} 127.0.0.1:8447;
         ${rtcHost} 127.0.0.1:8447;
         ${sableHost} 127.0.0.1:8447;
         ${pushHost} 127.0.0.1:8447;

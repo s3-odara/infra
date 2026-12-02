@@ -117,42 +117,6 @@ incus exec tuwunel -- systemctl start matrix-bot.service
 
 `bot event=crypto_store_initialized`が出れば完了。パスワードは`matrix-bot.env`へ保存する必要はない（`MATRIX_PASSWORD`環境変数でも渡せる）。
 
-### guest側（@invite-bot-guest）の初期セットアップ
-
-guest側のmatrixはバックアップしていないのでguestをボンバーさせたらbot用のtokenを作り直し。
-
-1. guest DBを捨てる
-
-   ```bash
-   incus exec tuwunel-guest -- systemctl stop tuwunel
-   # /var/lib/tuwunel は systemd の StateDirectory による /var/lib/private/tuwunel への symlink
-   incus exec tuwunel-guest -- rm -rf /var/lib/private/tuwunel
-   incus exec tuwunel-guest -- systemctl start tuwunel
-   ```
-
-2. bot用アカウントをtuwunelコンテナ越しに登録。
-
-   ```bash
-   incus exec tuwunel -- curl -s http://10.77.3.17:8008/_matrix/client/v3/register \
-     -H 'Content-Type: application/json' \
-     -d '{"username":"invite-bot-guest","password":"<任意の長いランダム文字列>","auth":{"type":"m.login.dummy"}}'
-   ```
-
-   レスポンスの`access_token`を控える。
-
-3. secretを追加する。
-
-   ```bash
-   nix run .#sops -- edit secrets/guests/aracha-ovh/tuwunel/secrets.sops.yaml
-   ```
-
-   ```yaml
-   guest_registration_admin_token: <手順2のaccess_token>
-   guest_registration_sentinel: <openssl rand -hex 24 の出力>
-   ```
-
-4. `just upgrade-guests tuwunel`でbotを再起動、guest tuwunelも再起動する。
-
 ## rollback
 
 ホスト：

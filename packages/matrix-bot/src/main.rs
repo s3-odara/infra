@@ -1,17 +1,22 @@
 mod call;
 mod invite;
+mod livekit;
+mod meet_api;
 mod session;
 
 use std::{
     env,
     io::{self, IsTerminal},
+    net::SocketAddr,
     path::PathBuf,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, bail, ensure};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use call::CallService;
+use livekit::LiveKitClient;
 use matrix_sdk::{
     Room, RoomMemberships, RoomState, SessionMeta,
     authentication::{SessionTokens, matrix::MatrixSession},
@@ -33,6 +38,9 @@ use matrix_sdk::{
 use tokio::sync::watch;
 
 const HOMESERVER: &str = "http://127.0.0.1:8008";
+const DEFAULT_LIVEKIT_API_URL: &str = "http://10.77.3.15:7880";
+const DEFAULT_LIVEKIT_WS_URL: &str = "wss://rtc.matrix.odarah.org";
+const DEFAULT_MEET_LISTEN_ADDR: &str = "10.77.3.14:8081";
 pub(crate) const INVITER: &str = "@odara:matrix.odarah.org";
 const BOT_USER: &str = "@invite-bot:matrix.odarah.org";
 
@@ -48,6 +56,12 @@ pub(crate) fn now_secs() -> Result<u64> {
         .duration_since(UNIX_EPOCH)
         .context("system clock is before the Unix epoch")?
         .as_secs())
+}
+
+pub(crate) fn random_url_safe(num_bytes: usize) -> Result<String> {
+    let mut buf = vec![0u8; num_bytes];
+    getrandom::fill(&mut buf).context("generate random bytes")?;
+    Ok(URL_SAFE_NO_PAD.encode(buf))
 }
 
 async fn is_expected_dm(room: &Room) -> Result<bool> {
@@ -143,10 +157,10 @@ async fn try_handle_message(
         } else if let Some(name) = call::parse_call_name(&text.body)? {
             app.calls.create(&room, name).await?;
         } else if let Some(room_id) = call::parse_close_room(&text.body)? {
-            if !app.calls.is_managed(room_id.as_str()).await {
-                bail!("このroomはbotの管理対象ではありません");
+            if !app.calls.is_managed(room_id).await {
+                bail!("この通話はbotの管理対象ではありません");
             }
-            app.calls.close(&room_id).await?;
+            app.calls.close(room_id).await?;
         }
         Ok(())
     }
@@ -233,37 +247,35 @@ async fn main() -> Result<()> {
                 .context("Matrix session safety check failed")?
         }
     };
-    let guest_credentials = match (
-        env::var("GUEST_ADMIN_ACCESS_TOKEN"),
-        env::var("GUEST_SENTINEL_TOKEN"),
-    ) {
-        (Ok(token), Ok(sentinel)) if !token.is_empty() && !sentinel.is_empty() => {
-            Some((token, sentinel))
-        }
-        _ => {
-            eprintln!(
-                "guest registration gating is disabled: set GUEST_ADMIN_ACCESS_TOKEN and \
-                 GUEST_SENTINEL_TOKEN to enable it"
-            );
-            None
-        }
-    };
+    let livekit_api_key = env::var("LIVEKIT_API_KEY").context("LIVEKIT_API_KEY is not set")?;
+    let livekit_api_secret =
+        env::var("LIVEKIT_API_SECRET").context("LIVEKIT_API_SECRET is not set")?;
+    let livekit_api_url =
+        env::var("LIVEKIT_API_URL").unwrap_or_else(|_| DEFAULT_LIVEKIT_API_URL.to_owned());
+    let livekit_ws_url =
+        env::var("LIVEKIT_WS_URL").unwrap_or_else(|_| DEFAULT_LIVEKIT_WS_URL.to_owned());
+    let meet_listen_addr: SocketAddr = env::var("MEET_LISTEN_ADDR")
+        .unwrap_or_else(|_| DEFAULT_MEET_LISTEN_ADDR.to_owned())
+        .parse()
+        .context("invalid MEET_LISTEN_ADDR")?;
+
+    let livekit = LiveKitClient::new(
+        http.clone(),
+        livekit_api_url,
+        livekit_ws_url,
+        livekit_api_key,
+        livekit_api_secret,
+    );
     let calls = CallService::load(
         client.clone(),
-        http.clone(),
-        access_token.clone(),
-        state_dir.join("managed-calls.json"),
-        guest_credentials,
+        livekit,
+        state_dir.join("managed-meet-calls.json"),
     )?;
     let app = App {
         http,
         access_token,
         calls,
     };
-    // Reconcile only closes the gate, so restore it here for persisted calls.
-    if let Err(error) = app.calls.restore_guest_registration().await {
-        eprintln!("failed to reconcile guest registration on startup: {error:#}");
-    }
     client.add_event_handler(handle_invite);
 
     let has_sync_token = client
@@ -279,13 +291,25 @@ async fn main() -> Result<()> {
     client.add_event_handler(handle_undecryptable);
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let reconcile = tokio::spawn(app.calls.clone().reconcile_loop(shutdown_rx));
+    let reconcile = tokio::spawn(app.calls.clone().reconcile_loop(shutdown_rx.clone()));
+    let mut meet_api_task = tokio::spawn(meet_api::serve(
+        meet_listen_addr,
+        app.calls.clone(),
+        shutdown_rx,
+    ));
     let mut terminate =
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
             .context("install SIGTERM handler")?;
 
     let sync_result = tokio::select! {
         result = client.sync(SyncSettings::default()) => Some(result),
+        result = &mut meet_api_task => {
+            let _ = shutdown_tx.send(true);
+            let _ = reconcile.await;
+            app.calls.wait_for_idle().await;
+            result.context("meet API task panicked")??;
+            bail!("meet API exited unexpectedly");
+        }
         _ = tokio::signal::ctrl_c() => {
             eprintln!("bot event=shutdown signal=SIGINT");
             None
@@ -298,6 +322,9 @@ async fn main() -> Result<()> {
 
     let _ = shutdown_tx.send(true);
     let _ = reconcile.await;
+    if let Err(error) = meet_api_task.await {
+        eprintln!("meet API task join error during shutdown: {error}");
+    }
     app.calls.wait_for_idle().await;
 
     if let Some(result) = sync_result {
