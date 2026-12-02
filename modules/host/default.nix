@@ -319,6 +319,13 @@ in
   };
   systemd.timers.nixos-upgrade.timerConfig.AccuracySec = "1s";
 
+  # Keep users, Nix channels, and /tmp strictly declarative.
+  # Privileged administration uses `me` with doas (not wheel) and locked root.
+  users.mutableUsers = false;
+  users.allowNoPasswordLogin = true;
+  nix.channel.enable = false;
+  boot.tmp.cleanOnBoot = true;
+
   nix.settings.auto-optimise-store = true;
 
   nix.gc = {

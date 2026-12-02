@@ -51,6 +51,13 @@ in
   };
   systemd.timers.nixos-upgrade.timerConfig.AccuracySec = "1s";
 
+  # Keep users, Nix channels, and /tmp strictly declarative.
+  # Guests are managed exclusively via `incus exec` with no login accounts.
+  users.mutableUsers = false;
+  users.allowNoPasswordLogin = true;
+  nix.channel.enable = false;
+  boot.tmp.cleanOnBoot = true;
+
   nix.settings = {
     experimental-features = [
       "nix-command"
