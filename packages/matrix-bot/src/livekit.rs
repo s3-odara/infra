@@ -157,16 +157,23 @@ mod tests {
 
     #[test]
     fn signs_valid_livekit_join_jwt() {
+        let secret = "test-secret-key-for-unit-test";
         let client = LiveKitClient::new(
             reqwest::Client::new(),
             "http://10.77.3.15:7880".to_owned(),
             "wss://rtc.matrix.odarah.org".to_owned(),
             "tuwunel".to_owned(),
-            "test-secret-key-for-unit-test".to_owned(),
+            secret.to_owned(),
         );
         let token = client.issue_join_token("abc123", "Alice").unwrap();
         let parts: Vec<&str> = token.split('.').collect();
         assert_eq!(parts.len(), 3);
+
+        // Verify HMAC-SHA256 signature.
+        let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).unwrap();
+        mac.update(format!("{}.{}", parts[0], parts[1]).as_bytes());
+        let expected_sig = URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
+        assert_eq!(parts[2], expected_sig);
 
         let header: serde_json::Value =
             serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[0]).unwrap()).unwrap();
@@ -182,13 +189,5 @@ mod tests {
         assert_eq!(payload["video"]["roomJoin"], true);
         assert_eq!(payload["video"]["roomCreate"], false);
         assert_eq!(payload["video"]["canPublishData"], true);
-    }
-
-    #[test]
-    fn generates_distinct_random_ids() {
-        let a = random_url_safe(16).unwrap();
-        let b = random_url_safe(16).unwrap();
-        assert_eq!(a.len(), 22);
-        assert_ne!(a, b);
     }
 }

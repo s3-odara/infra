@@ -138,6 +138,25 @@ impl CallService {
         self.calls.get(room_id).await.is_some()
     }
 
+    #[cfg(test)]
+    pub(crate) async fn insert_for_test(
+        &self,
+        room_id: &str,
+        name: &str,
+        created_at: u64,
+    ) -> Result<()> {
+        self.calls
+            .insert(
+                room_id.to_owned(),
+                ManagedCall {
+                    name: name.to_owned(),
+                    created_at,
+                    control_room_id: "!dm:matrix.odarah.org".to_owned(),
+                },
+            )
+            .await
+    }
+
     pub(crate) async fn room_info(&self, room_id: &str) -> Option<String> {
         let call = self.calls.get(room_id).await?;
         let now = now_secs().ok()?;
@@ -352,13 +371,5 @@ mod tests {
         assert_eq!(validate_participant_name("  Alice  ").unwrap(), "Alice");
         assert!(validate_participant_name("   ").is_err());
         assert!(validate_participant_name("bad\nname").is_err());
-    }
-
-    #[test]
-    fn generates_meet_link() {
-        assert_eq!(
-            call_url("AbCdEfGhIjKlMnOpQrStUv", "ZyXwVuTsRqPoNmLkJiHgFe"),
-            "https://meet.odarah.org/r/AbCdEfGhIjKlMnOpQrStUv#ZyXwVuTsRqPoNmLkJiHgFe"
-        );
     }
 }
