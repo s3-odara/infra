@@ -407,6 +407,9 @@ in
   # The host kernels use CONFIG_MODULES=n.
   boot.modprobeConfig.enable = false;
 
+  # Use in-memory compressed zram swap instead of dm-crypt disk swap.
+  zramSwap.enable = true;
+
   systemd.services.guest-journal-vacuum = {
     description = "Expire archived remote guest journals";
     serviceConfig = hostOneshotHardening // {
