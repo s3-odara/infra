@@ -182,6 +182,10 @@ in
     # value 1 = enable classic ECN both incoming/outgoing
     "net.ipv4.tcp_ecn" = 1;
     "net.ipv4.tcp_ecn_fallback" = 1;
+    # Favor compressing anonymous pages into in-memory zram over evicting file
+    # cache, and disable swap readahead since zram has no seek penalty.
+    "vm.swappiness" = 180;
+    "vm.page-cluster" = 0;
   };
 
   # CONFIG_MODULES=n leaves an empty /lib/modules directory in buildEnv. Avoid
