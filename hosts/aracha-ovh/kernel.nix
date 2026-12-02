@@ -51,9 +51,13 @@ let
   # Kernel interfaces required by the NixOS/systemd userspace baseline.
   requiredSystemBuiltins = [
     "AUTOFS_FS"
+    "BLK_DEV_DM"
     "CGROUPS"
+    "CRYPTO_AES"
     "CRYPTO_HMAC"
     "CRYPTO_SHA256"
+    "CRYPTO_XTS"
+    "DM_CRYPT"
     "DMIID"
     "EPOLL"
     "FHANDLE"
