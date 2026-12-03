@@ -412,6 +412,38 @@ body {
   color: var(--muted);
 }
 
+.device-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.volume-control {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.volume-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.84rem;
+}
+
+.volume-header span:last-child {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.volume-slider {
+  width: 100%;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
 .call-layout {
   height: 100dvh;
   display: flex;
@@ -547,6 +579,35 @@ body {
 
 .tile-muted {
   display: inline-flex;
+  color: var(--danger);
+}
+
+.tile-vol-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: rgba(17, 18, 20, 0.72);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity 0.12s ease;
+}
+
+.tile-vol-btn:hover,
+.tile-vol-btn:focus-visible,
+.tile-vol-btn[data-muted="true"] {
+  opacity: 1;
+}
+
+.tile-vol-btn[data-muted="true"] {
   color: var(--danger);
 }
 

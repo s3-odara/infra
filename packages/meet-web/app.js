@@ -10,6 +10,11 @@
     videoinput: 'カメラ',
     audiooutput: 'スピーカー',
   };
+  const AUDIO_PROCESSING_OPTIONS = [
+    ['echoCancellation', 'エコー除去'],
+    ['noiseSuppression', 'ノイズ抑制'],
+    ['autoGainControl', '自動音量調整 (AGC)'],
+  ];
   const textEncoder = new TextEncoder();
   const textDecoder = new TextDecoder();
 
@@ -63,7 +68,7 @@
 
   const caretButtons = Array.from(document.querySelectorAll('[data-device-kind]'));
   const supportsSpeakerSelection =
-    typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+    typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
 
   if (!supportsSpeakerSelection) {
     for (const btn of caretButtons) {
@@ -80,6 +85,11 @@
     prejoinMic: true,
     prejoinCam: false,
     speakerMuted: false,
+    audioProcessing: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
     devices: { audioinput: [], videoinput: [], audiooutput: [] },
     selectedDevices: { audioinput: '', videoinput: '', audiooutput: '' },
     deniedMedia: new Set(),
@@ -91,10 +101,26 @@
     e2eeWorker: null,
     unreadCount: 0,
     activeSpeakers: new Set(),
+    participantVolumes: new Map(),
     cameraTiles: new Map(),
     screenTiles: new Map(),
     remoteAudioElements: new Map(),
   };
+
+  function getAudioCaptureOptions() {
+    return {
+      ...state.audioProcessing,
+      ...(state.selectedDevices.audioinput ? { deviceId: state.selectedDevices.audioinput } : {}),
+    };
+  }
+
+  function applyAudioProcessing() {
+    if (!state.room) return;
+    const opts = getAudioCaptureOptions();
+    Object.assign(state.room.options.audioCaptureDefaults, opts);
+    const micTrack = state.room.localParticipant.getTrackPublication(LK.Track.Source.Microphone)?.track;
+    micTrack?.restartTrack?.(opts).catch(() => {});
+  }
 
   function setMediaButton(button, { icon, pressed, label, state: visualState = '' }) {
     button.querySelector('use')?.setAttribute('href', `#${icon}`);
@@ -271,13 +297,19 @@
     }
     if (!deviceId) return;
     await state.room.switchActiveDevice(kind, deviceId).catch(() => {});
-    if (kind === 'audiooutput' && supportsSpeakerSelection) {
-      for (const { audioEl } of state.remoteAudioElements.values()) {
-        if (typeof audioEl.setSinkId === 'function') {
-          audioEl.setSinkId(deviceId).catch(() => {});
-        }
-      }
-    }
+  }
+
+  function positionMenu(anchorBtn) {
+    const anchorRect = anchorBtn.getBoundingClientRect();
+    const splitRect = anchorBtn.closest('.split-btn')?.getBoundingClientRect() || anchorRect;
+    const menuRect = el.deviceMenu.getBoundingClientRect();
+    const top =
+      anchorRect.top - menuRect.height - 8 >= 8
+        ? anchorRect.top - menuRect.height - 8
+        : anchorRect.bottom + 8;
+    const left = Math.max(8, Math.min(splitRect.left, window.innerWidth - menuRect.width - 8));
+    el.deviceMenu.style.top = `${top}px`;
+    el.deviceMenu.style.left = `${left}px`;
   }
 
   function closeDeviceMenu() {
@@ -285,6 +317,38 @@
     if (el.deviceMenu.matches(':popover-open')) {
       el.deviceMenu.hidePopover();
     }
+  }
+
+  function bindPopoverTrigger(btn, onOpen) {
+    btn.addEventListener('pointerdown', () => {
+      state.reclickAnchor =
+        state.menuAnchor === btn && el.deviceMenu.matches(':popover-open') ? btn : null;
+    });
+    btn.addEventListener('click', () => {
+      const wasReclick = state.reclickAnchor === btn;
+      state.reclickAnchor = null;
+      if (!wasReclick) onOpen();
+    });
+  }
+
+  function showPopoverMenu(anchorBtn, { role = 'menu', focusTarget = null } = {}) {
+    el.deviceMenu.setAttribute('role', role);
+    state.menuAnchor = anchorBtn;
+    anchorBtn.setAttribute('aria-expanded', 'true');
+    el.deviceMenu.showPopover();
+    positionMenu(anchorBtn);
+    focusTarget?.focus();
+  }
+
+  function createMenuItem({ role, checked, label, onClick }) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'device-menu-item';
+    item.setAttribute('role', role);
+    item.setAttribute('aria-checked', String(checked));
+    item.textContent = label;
+    item.addEventListener('click', () => onClick(item));
+    return item;
   }
 
   async function openDeviceMenu(kind, anchorBtn) {
@@ -316,37 +380,104 @@
       el.deviceMenu.appendChild(empty);
     } else {
       list.forEach((device, idx) => {
-        const item = document.createElement('button');
         const isSelected = device.deviceId === state.selectedDevices[kind];
-        item.type = 'button';
-        item.className = 'device-menu-item';
-        item.setAttribute('role', 'menuitemradio');
-        item.setAttribute('aria-checked', String(isSelected));
-        item.textContent = device.label || `${DEVICE_LABELS[kind]} ${idx + 1}`;
-        item.addEventListener('click', () => {
-          applyDeviceSelection(kind, device.deviceId);
-          closeDeviceMenu();
+        const item = createMenuItem({
+          role: 'menuitemradio',
+          checked: isSelected,
+          label: device.label || `${DEVICE_LABELS[kind]} ${idx + 1}`,
+          onClick: () => {
+            applyDeviceSelection(kind, device.deviceId);
+            closeDeviceMenu();
+          },
         });
         if (isSelected) selectedItem = item;
         el.deviceMenu.appendChild(item);
       });
     }
 
-    state.menuAnchor = anchorBtn;
-    anchorBtn.setAttribute('aria-expanded', 'true');
-    el.deviceMenu.showPopover();
+    if (kind === 'audioinput') {
+      const sep = document.createElement('div');
+      sep.className = 'device-menu-sep';
+      sep.setAttribute('role', 'separator');
+      el.deviceMenu.appendChild(sep);
 
-    const anchorRect = anchorBtn.getBoundingClientRect();
-    const splitRect = anchorBtn.closest('.split-btn')?.getBoundingClientRect() || anchorRect;
-    const menuRect = el.deviceMenu.getBoundingClientRect();
-    const top =
-      anchorRect.top - menuRect.height - 8 >= 8
-        ? anchorRect.top - menuRect.height - 8
-        : anchorRect.bottom + 8;
-    const left = Math.max(8, Math.min(splitRect.left, window.innerWidth - menuRect.width - 8));
-    el.deviceMenu.style.top = `${top}px`;
-    el.deviceMenu.style.left = `${left}px`;
-    (selectedItem || el.deviceMenu.querySelector('.device-menu-item'))?.focus();
+      for (const [key, label] of AUDIO_PROCESSING_OPTIONS) {
+        el.deviceMenu.appendChild(
+          createMenuItem({
+            role: 'menuitemcheckbox',
+            checked: state.audioProcessing[key],
+            label,
+            onClick: (item) => {
+              state.audioProcessing[key] = !state.audioProcessing[key];
+              item.setAttribute('aria-checked', String(state.audioProcessing[key]));
+              applyAudioProcessing();
+            },
+          }),
+        );
+      }
+    }
+
+    showPopoverMenu(anchorBtn, {
+      role: 'menu',
+      focusTarget: selectedItem || el.deviceMenu.querySelector('.device-menu-item'),
+    });
+  }
+
+  function getParticipantVolume(identity) {
+    return state.participantVolumes.get(identity) ?? 1;
+  }
+
+  function getEffectiveVolume(identity) {
+    return state.speakerMuted ? 0 : getParticipantVolume(identity);
+  }
+
+  function syncTileVolumeButton(entry, identity) {
+    if (!entry?.volBtn) return;
+    const vol = getParticipantVolume(identity);
+    const muted = vol === 0;
+    entry.volBtn.dataset.muted = String(muted);
+    entry.volBtn.querySelector('use')?.setAttribute('href', muted ? '#icon-speaker-off' : '#icon-speaker');
+    entry.volBtn.title = `音量: ${Math.round(vol * 100)}%`;
+  }
+
+  function openVolumeMenu(identity, displayName, anchorBtn) {
+    if (state.menuAnchor === anchorBtn && el.deviceMenu.matches(':popover-open')) {
+      closeDeviceMenu();
+      return;
+    }
+    closeDeviceMenu();
+
+    const pct = Math.round(getParticipantVolume(identity) * 100);
+    const box = document.createElement('div');
+    box.className = 'volume-control';
+
+    const header = document.createElement('div');
+    header.className = 'volume-header';
+    const nameEl = document.createElement('span');
+    nameEl.textContent = `${displayName} の音量`;
+    const valEl = document.createElement('span');
+    valEl.textContent = `${pct}%`;
+    header.append(nameEl, valEl);
+
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.className = 'volume-slider';
+    slider.min = '0';
+    slider.max = '200';
+    slider.step = '5';
+    slider.value = String(pct);
+    slider.setAttribute('aria-label', `${displayName} の音量`);
+    slider.addEventListener('input', () => {
+      const nextPct = Number(slider.value);
+      valEl.textContent = `${nextPct}%`;
+      state.participantVolumes.set(identity, nextPct / 100);
+      syncRemoteAudioVolumes(identity);
+      syncTileVolumeButton(state.cameraTiles.get(identity), identity);
+    });
+
+    box.append(header, slider);
+    el.deviceMenu.replaceChildren(box);
+    showPopoverMenu(anchorBtn, { role: 'dialog', focusTarget: slider });
   }
 
   async function loadRoom() {
@@ -449,12 +580,26 @@
     labelEl.append(nameEl, mutedEl);
 
     root.append(avatarEl, labelEl);
+    let volBtn = null;
+    if (!isLocal && !isScreen) {
+      volBtn = document.createElement('button');
+      volBtn.type = 'button';
+      volBtn.className = 'tile-vol-btn';
+      volBtn.setAttribute('aria-haspopup', 'dialog');
+      volBtn.setAttribute('aria-expanded', 'false');
+      volBtn.setAttribute('aria-label', '音量を調整');
+      volBtn.appendChild(createIconSvg('icon-speaker'));
+      root.appendChild(volBtn);
+    }
+
     return {
       root,
       avatarEl,
       labelEl,
       nameEl,
       mutedEl,
+      volBtn,
+      displayName: '',
       videoEl: null,
       attachedTrack: null,
     };
@@ -474,6 +619,9 @@
   function removeTile(map, identity) {
     const entry = map.get(identity);
     if (!entry) return;
+    if (entry.volBtn && state.menuAnchor === entry.volBtn) {
+      closeDeviceMenu();
+    }
     detachTileTrack(entry);
     entry.root.remove();
     map.delete(identity);
@@ -484,17 +632,28 @@
     let entry = map.get(participant.identity);
     if (!entry) {
       entry = createTileEntry(isLocal, isScreen);
+      if (entry.volBtn) {
+        const id = participant.identity;
+        const openVol = () => openVolumeMenu(id, entry.displayName, entry.volBtn);
+        bindPopoverTrigger(entry.volBtn, openVol);
+        entry.root.addEventListener('contextmenu', (event) => {
+          event.preventDefault();
+          openVol();
+        });
+      }
       map.set(participant.identity, entry);
       container.appendChild(entry.root);
     }
 
     const displayName = participant.name || participant.identity;
+    entry.displayName = displayName;
     entry.nameEl.textContent = isScreen
       ? `${displayName} の画面`
       : isLocal
         ? `${displayName} (自分)`
         : displayName;
     entry.avatarEl.textContent = initialOf(displayName);
+    syncTileVolumeButton(entry, participant.identity);
 
     if (!isScreen) {
       const micPub = participant.getTrackPublication(LK.Track.Source.Microphone);
@@ -561,24 +720,21 @@
     }
   }
 
-  function syncRemoteAudioMute() {
-    for (const { audioEl } of state.remoteAudioElements.values()) {
-      audioEl.muted = state.speakerMuted;
+  function syncRemoteAudioVolumes(targetIdentity = null) {
+    for (const { identity, track } of state.remoteAudioElements.values()) {
+      if (targetIdentity && identity !== targetIdentity) continue;
+      track.setVolume(getEffectiveVolume(identity));
     }
   }
 
-  function attachRemoteAudio(track, publication) {
+  function attachRemoteAudio(track, publication, identity) {
     if (track.kind !== LK.Track.Kind.Audio) return;
     detachRemoteAudio(publication.trackSid);
     const audioEl = track.attach();
     audioEl.autoplay = true;
-    audioEl.muted = state.speakerMuted;
-    const speakerId = state.selectedDevices.audiooutput;
-    if (supportsSpeakerSelection && speakerId && typeof audioEl.setSinkId === 'function') {
-      audioEl.setSinkId(speakerId).catch(() => {});
-    }
     el.audioSink.appendChild(audioEl);
-    state.remoteAudioElements.set(publication.trackSid, { track, audioEl });
+    state.remoteAudioElements.set(publication.trackSid, { identity, track, audioEl });
+    track.setVolume(getEffectiveVolume(identity));
   }
 
   function detachRemoteAudio(trackSid) {
@@ -593,7 +749,7 @@
     if (!state.room) return;
     await state.room.startAudio().catch(() => {});
     state.speakerMuted = false;
-    syncRemoteAudioMute();
+    syncRemoteAudioVolumes();
     syncSpeakerButtons();
   }
 
@@ -603,7 +759,7 @@
       return;
     }
     state.speakerMuted = !state.speakerMuted;
-    syncRemoteAudioMute();
+    syncRemoteAudioVolumes();
     syncSpeakerButtons();
   }
 
@@ -692,6 +848,7 @@
       state.e2eeWorker = null;
     }
     state.activeSpeakers.clear();
+    state.participantVolumes.clear();
     state.speakerMuted = false;
     updateChatUnread(0);
     el.chatMessages.replaceChildren();
@@ -737,9 +894,8 @@
       const room = new LK.Room({
         adaptiveStream: true,
         dynacast: true,
-        audioCaptureDefaults: state.selectedDevices.audioinput
-          ? { deviceId: state.selectedDevices.audioinput }
-          : undefined,
+        webAudioMix: true,
+        audioCaptureDefaults: getAudioCaptureOptions(),
         videoCaptureDefaults: state.selectedDevices.videoinput
           ? { deviceId: state.selectedDevices.videoinput }
           : undefined,
@@ -761,8 +917,10 @@
         }
         syncParticipants();
       });
-      room.on(LK.RoomEvent.TrackSubscribed, (track, publication) => {
-        if (track.kind === LK.Track.Kind.Audio) attachRemoteAudio(track, publication);
+      room.on(LK.RoomEvent.TrackSubscribed, (track, publication, participant) => {
+        if (track.kind === LK.Track.Kind.Audio) {
+          attachRemoteAudio(track, publication, participant.identity);
+        }
         syncParticipants();
       });
       room.on(LK.RoomEvent.TrackUnsubscribed, (track, publication) => {
@@ -861,15 +1019,7 @@
   el.btnEnableAudio.addEventListener('click', enableAudioPlayback);
 
   for (const btn of caretButtons) {
-    btn.addEventListener('pointerdown', () => {
-      state.reclickAnchor =
-        state.menuAnchor === btn && el.deviceMenu.matches(':popover-open') ? btn : null;
-    });
-    btn.addEventListener('click', () => {
-      const wasReclick = state.reclickAnchor === btn;
-      state.reclickAnchor = null;
-      if (!wasReclick) openDeviceMenu(btn.dataset.deviceKind, btn);
-    });
+    bindPopoverTrigger(btn, () => openDeviceMenu(btn.dataset.deviceKind, btn));
   }
 
   let restoreFocusTo = null;
