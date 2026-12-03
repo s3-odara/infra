@@ -36,10 +36,7 @@
       <!-- Pre-join view -->
       <section id="view-prejoin" class="card" hidden>
         <header class="prejoin-header">
-          <div>
-            <p class="eyebrow">Odarah Meet</p>
-            <h1 id="prejoin-room-name"></h1>
-          </div>
+          <h1 id="prejoin-room-name"></h1>
         </header>
 
         <div class="preview-box">
@@ -82,6 +79,7 @@
               maxlength="64"
               required
               autocomplete="nickname"
+              enterkeyhint="go"
               placeholder="名前を入力"
             />
           </label>
@@ -131,6 +129,7 @@
                 type="text"
                 maxlength="1000"
                 autocomplete="off"
+                enterkeyhint="send"
                 placeholder="メッセージを入力..."
               />
               <button type="submit" class="btn btn-primary">送信</button>
