@@ -10,6 +10,19 @@
     <script defer src="/assets/app.js"></script>
   </head>
   <body>
+    <svg hidden aria-hidden="true">
+      <symbol id="icon-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></symbol>
+      <symbol id="icon-mic-off" viewBox="0 0 24 24"><path d="M9 9v2a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.68-1.33M17 16.95A7 7 0 0 1 5 10M19 10a7 7 0 0 1-.44 2.45M12 17v5M8 22h8M2 2l20 20"/></symbol>
+      <symbol id="icon-cam" viewBox="0 0 24 24"><path d="M16 10l5-3v10l-5-3"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+      <symbol id="icon-cam-off" viewBox="0 0 24 24"><path d="M16 10l5-3v10l-5-3M10.66 6H14a2 2 0 0 1 2 2v2.34M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h1M2 2l20 20"/></symbol>
+      <symbol id="icon-speaker" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></symbol>
+      <symbol id="icon-speaker-off" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6"/></symbol>
+      <symbol id="icon-screen" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+      <symbol id="icon-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+      <symbol id="icon-leave" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+      <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    </svg>
+
     <main id="app" class="app">
       <!-- Status / Landing / Error view -->
       <section id="view-status" class="card status-card" hidden>
@@ -21,25 +34,42 @@
       </section>
 
       <!-- Pre-join view -->
-      <section id="view-prejoin" class="card prejoin-card" hidden>
+      <section id="view-prejoin" class="card" hidden>
         <header class="prejoin-header">
           <div>
             <p class="eyebrow">Odarah Meet</p>
             <h1 id="prejoin-room-name"></h1>
           </div>
-          <span id="prejoin-e2ee-badge" class="badge" hidden></span>
         </header>
 
         <div class="preview-box">
           <video id="preview-video" autoplay playsinline muted></video>
           <div id="preview-placeholder" class="preview-placeholder">カメラはオフです</div>
           <div class="preview-controls">
-            <button id="btn-prejoin-mic" type="button" class="btn btn-secondary" aria-pressed="true">
-              マイク: ON
-            </button>
-            <button id="btn-prejoin-cam" type="button" class="btn btn-secondary" aria-pressed="false">
-              カメラ: OFF
-            </button>
+            <div class="split-btn">
+              <button id="btn-prejoin-mic" type="button" class="btn btn-secondary btn-media" aria-pressed="true">
+                <svg class="icon" aria-hidden="true"><use href="#icon-mic"></use></svg>
+              </button>
+              <button type="button" class="btn btn-secondary btn-caret" data-device-kind="audioinput" aria-haspopup="menu" aria-expanded="false" aria-label="マイクを選択" title="マイクを選択">
+                <svg class="icon-sm" aria-hidden="true"><use href="#icon-chevron"></use></svg>
+              </button>
+            </div>
+            <div class="split-btn">
+              <button id="btn-prejoin-cam" type="button" class="btn btn-secondary btn-media" aria-pressed="false">
+                <svg class="icon" aria-hidden="true"><use href="#icon-cam-off"></use></svg>
+              </button>
+              <button type="button" class="btn btn-secondary btn-caret" data-device-kind="videoinput" aria-haspopup="menu" aria-expanded="false" aria-label="カメラを選択" title="カメラを選択">
+                <svg class="icon-sm" aria-hidden="true"><use href="#icon-chevron"></use></svg>
+              </button>
+            </div>
+            <div class="split-btn">
+              <button id="btn-prejoin-speaker" type="button" class="btn btn-secondary btn-media" aria-pressed="true">
+                <svg class="icon" aria-hidden="true"><use href="#icon-speaker"></use></svg>
+              </button>
+              <button type="button" class="btn btn-secondary btn-caret" data-device-kind="audiooutput" aria-haspopup="menu" aria-expanded="false" aria-label="スピーカーを選択" title="スピーカーを選択">
+                <svg class="icon-sm" aria-hidden="true"><use href="#icon-chevron"></use></svg>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -56,21 +86,6 @@
             />
           </label>
 
-          <div class="device-grid">
-            <label class="field">
-              <span>マイク</span>
-              <select id="prejoin-mic-select"></select>
-            </label>
-            <label class="field">
-              <span>カメラ</span>
-              <select id="prejoin-cam-select"></select>
-            </label>
-            <label id="prejoin-speaker-field" class="field" hidden>
-              <span>スピーカー</span>
-              <select id="prejoin-speaker-select"></select>
-            </label>
-          </div>
-
           <p id="prejoin-error" class="error-text" hidden></p>
 
           <button id="btn-join" type="submit" class="btn btn-primary btn-full">通話に参加</button>
@@ -83,13 +98,18 @@
           <div class="call-header-left">
             <h1 id="call-room-name"></h1>
             <span id="call-participant-count" class="badge">1人</span>
-            <span id="call-e2ee-badge" class="badge" hidden></span>
             <span id="call-conn-state" class="badge badge-warn" hidden></span>
           </div>
-          <button id="btn-enable-audio" type="button" class="btn btn-warn" hidden>
-            音声を有効化
-          </button>
         </header>
+
+        <div id="audio-banner" class="call-banner" role="alert" hidden>
+          <span>音声の自動再生が無効になっています。音声を聞くには</span>
+          <button id="btn-enable-audio" type="button" class="link-btn">有効化</button>
+          <span>してください。</span>
+        </div>
+        <div id="e2ee-banner" class="call-banner" role="alert" hidden>
+          <span>暗号化エラーが発生しました。招待リンクの暗号化鍵（# 以降）が一致しているか確認してください。</span>
+        </div>
 
         <div class="call-body">
           <div class="stage">
@@ -116,52 +136,48 @@
               <button type="submit" class="btn btn-primary">送信</button>
             </form>
           </aside>
-
-          <aside id="devices-panel" class="side-panel" hidden>
-            <header class="side-panel-header">
-              <h2>デバイス設定</h2>
-              <button id="btn-close-devices" type="button" class="btn-icon" aria-label="設定を閉じる">
-                ✕
-              </button>
-            </header>
-            <div class="devices-panel-body">
-              <label class="field">
-                <span>マイク</span>
-                <select id="call-mic-select"></select>
-              </label>
-              <label class="field">
-                <span>カメラ</span>
-                <select id="call-cam-select"></select>
-              </label>
-              <label id="call-speaker-field" class="field" hidden>
-                <span>スピーカー</span>
-                <select id="call-speaker-select"></select>
-              </label>
-            </div>
-          </aside>
         </div>
 
         <footer class="control-bar">
-          <button id="btn-mic" type="button" class="btn btn-secondary" aria-pressed="true">
-            マイク ON
+          <div class="split-btn">
+            <button id="btn-mic" type="button" class="btn btn-secondary btn-media" aria-pressed="true">
+              <svg class="icon" aria-hidden="true"><use href="#icon-mic"></use></svg>
+            </button>
+            <button type="button" class="btn btn-secondary btn-caret" data-device-kind="audioinput" aria-haspopup="menu" aria-expanded="false" aria-label="マイクを選択" title="マイクを選択">
+              <svg class="icon-sm" aria-hidden="true"><use href="#icon-chevron"></use></svg>
+            </button>
+          </div>
+          <div class="split-btn">
+            <button id="btn-cam" type="button" class="btn btn-secondary btn-media" aria-pressed="false">
+              <svg class="icon" aria-hidden="true"><use href="#icon-cam-off"></use></svg>
+            </button>
+            <button type="button" class="btn btn-secondary btn-caret" data-device-kind="videoinput" aria-haspopup="menu" aria-expanded="false" aria-label="カメラを選択" title="カメラを選択">
+              <svg class="icon-sm" aria-hidden="true"><use href="#icon-chevron"></use></svg>
+            </button>
+          </div>
+          <div class="split-btn">
+            <button id="btn-speaker" type="button" class="btn btn-secondary btn-media" aria-pressed="true">
+              <svg class="icon" aria-hidden="true"><use href="#icon-speaker"></use></svg>
+            </button>
+            <button type="button" class="btn btn-secondary btn-caret" data-device-kind="audiooutput" aria-haspopup="menu" aria-expanded="false" aria-label="スピーカーを選択" title="スピーカーを選択">
+              <svg class="icon-sm" aria-hidden="true"><use href="#icon-chevron"></use></svg>
+            </button>
+          </div>
+          <button id="btn-screen" type="button" class="btn btn-secondary btn-media" aria-pressed="false" aria-label="画面共有" title="画面共有">
+            <svg class="icon" aria-hidden="true"><use href="#icon-screen"></use></svg>
           </button>
-          <button id="btn-cam" type="button" class="btn btn-secondary" aria-pressed="false">
-            カメラ OFF
-          </button>
-          <button id="btn-screen" type="button" class="btn btn-secondary" aria-pressed="false">
-            画面共有
-          </button>
-          <button id="btn-devices" type="button" class="btn btn-secondary" aria-pressed="false">
-            デバイス
-          </button>
-          <button id="btn-chat" type="button" class="btn btn-secondary" aria-pressed="false">
-            チャット
+          <button id="btn-chat" type="button" class="btn btn-secondary btn-media" aria-pressed="false" aria-label="チャット" title="チャット">
+            <svg class="icon" aria-hidden="true"><use href="#icon-chat"></use></svg>
             <span id="chat-unread" class="unread-badge" hidden>0</span>
           </button>
-          <button id="btn-leave" type="button" class="btn btn-danger">退室</button>
+          <button id="btn-leave" type="button" class="btn btn-danger btn-media" aria-label="退室" title="退室">
+            <svg class="icon" aria-hidden="true"><use href="#icon-leave"></use></svg>
+          </button>
         </footer>
       </section>
     </main>
+
+    <div id="device-menu" class="device-menu" role="menu" popover="auto"></div>
     <div id="audio-sink" hidden></div>
   </body>
 </html>

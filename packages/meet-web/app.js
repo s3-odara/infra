@@ -2,70 +2,76 @@
   'use strict';
 
   const LK = window.LivekitClient;
+  const SVG_NS = 'http://www.w3.org/2000/svg';
   const CHAT_TOPIC = 'chat';
   const MAX_CHAT_MESSAGES = 200;
+  const DEVICE_LABELS = {
+    audioinput: 'マイク',
+    videoinput: 'カメラ',
+    audiooutput: 'スピーカー',
+  };
   const textEncoder = new TextEncoder();
   const textDecoder = new TextDecoder();
 
+  const $ = (id) => document.getElementById(id);
   const el = {
-    app: document.getElementById('app'),
-    viewStatus: document.getElementById('view-status'),
-    statusTitle: document.getElementById('status-title'),
-    statusMessage: document.getElementById('status-message'),
-    statusActions: document.getElementById('status-actions'),
-    btnRetry: document.getElementById('btn-retry'),
+    app: $('app'),
+    viewStatus: $('view-status'),
+    statusTitle: $('status-title'),
+    statusMessage: $('status-message'),
+    statusActions: $('status-actions'),
+    btnRetry: $('btn-retry'),
 
-    viewPrejoin: document.getElementById('view-prejoin'),
-    prejoinRoomName: document.getElementById('prejoin-room-name'),
-    prejoinE2eeBadge: document.getElementById('prejoin-e2ee-badge'),
-    previewVideo: document.getElementById('preview-video'),
-    previewPlaceholder: document.getElementById('preview-placeholder'),
-    btnPrejoinMic: document.getElementById('btn-prejoin-mic'),
-    btnPrejoinCam: document.getElementById('btn-prejoin-cam'),
-    prejoinForm: document.getElementById('prejoin-form'),
-    inputName: document.getElementById('input-name'),
-    prejoinMicSelect: document.getElementById('prejoin-mic-select'),
-    prejoinCamSelect: document.getElementById('prejoin-cam-select'),
-    prejoinSpeakerField: document.getElementById('prejoin-speaker-field'),
-    prejoinSpeakerSelect: document.getElementById('prejoin-speaker-select'),
-    prejoinError: document.getElementById('prejoin-error'),
-    btnJoin: document.getElementById('btn-join'),
+    viewPrejoin: $('view-prejoin'),
+    prejoinRoomName: $('prejoin-room-name'),
+    previewVideo: $('preview-video'),
+    previewPlaceholder: $('preview-placeholder'),
+    btnPrejoinMic: $('btn-prejoin-mic'),
+    btnPrejoinCam: $('btn-prejoin-cam'),
+    btnPrejoinSpeaker: $('btn-prejoin-speaker'),
+    prejoinForm: $('prejoin-form'),
+    inputName: $('input-name'),
+    prejoinError: $('prejoin-error'),
+    btnJoin: $('btn-join'),
 
-    viewCall: document.getElementById('view-call'),
-    callRoomName: document.getElementById('call-room-name'),
-    callParticipantCount: document.getElementById('call-participant-count'),
-    callE2eeBadge: document.getElementById('call-e2ee-badge'),
-    callConnState: document.getElementById('call-conn-state'),
-    btnEnableAudio: document.getElementById('btn-enable-audio'),
-    screenshareGrid: document.getElementById('screenshare-grid'),
-    participantGrid: document.getElementById('participant-grid'),
+    viewCall: $('view-call'),
+    callRoomName: $('call-room-name'),
+    callParticipantCount: $('call-participant-count'),
+    callConnState: $('call-conn-state'),
+    audioBanner: $('audio-banner'),
+    e2eeBanner: $('e2ee-banner'),
+    btnEnableAudio: $('btn-enable-audio'),
+    screenshareGrid: $('screenshare-grid'),
+    participantGrid: $('participant-grid'),
 
-    chatPanel: document.getElementById('chat-panel'),
-    btnCloseChat: document.getElementById('btn-close-chat'),
-    chatMessages: document.getElementById('chat-messages'),
-    chatForm: document.getElementById('chat-form'),
-    chatInput: document.getElementById('chat-input'),
-    chatUnread: document.getElementById('chat-unread'),
+    chatPanel: $('chat-panel'),
+    btnCloseChat: $('btn-close-chat'),
+    chatMessages: $('chat-messages'),
+    chatForm: $('chat-form'),
+    chatInput: $('chat-input'),
+    chatUnread: $('chat-unread'),
 
-    devicesPanel: document.getElementById('devices-panel'),
-    btnCloseDevices: document.getElementById('btn-close-devices'),
-    callMicSelect: document.getElementById('call-mic-select'),
-    callCamSelect: document.getElementById('call-cam-select'),
-    callSpeakerField: document.getElementById('call-speaker-field'),
-    callSpeakerSelect: document.getElementById('call-speaker-select'),
-
-    btnMic: document.getElementById('btn-mic'),
-    btnCam: document.getElementById('btn-cam'),
-    btnScreen: document.getElementById('btn-screen'),
-    btnDevices: document.getElementById('btn-devices'),
-    btnChat: document.getElementById('btn-chat'),
-    btnLeave: document.getElementById('btn-leave'),
-    audioSink: document.getElementById('audio-sink'),
+    btnMic: $('btn-mic'),
+    btnCam: $('btn-cam'),
+    btnSpeaker: $('btn-speaker'),
+    btnScreen: $('btn-screen'),
+    btnChat: $('btn-chat'),
+    btnLeave: $('btn-leave'),
+    deviceMenu: $('device-menu'),
+    audioSink: $('audio-sink'),
   };
 
+  const caretButtons = Array.from(document.querySelectorAll('[data-device-kind]'));
   const supportsSpeakerSelection =
-    typeof HTMLMediaElement !== 'undefined' &&
-    'setSinkId' in HTMLMediaElement.prototype;
+    typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+
+  if (!supportsSpeakerSelection) {
+    for (const btn of caretButtons) {
+      if (btn.dataset.deviceKind === 'audiooutput') {
+        btn.hidden = true;
+      }
+    }
+  }
 
   const state = {
     roomId: null,
@@ -73,11 +79,13 @@
     roomName: '',
     prejoinMic: true,
     prejoinCam: false,
-    selectedDevices: {
-      audioinput: '',
-      videoinput: '',
-      audiooutput: '',
-    },
+    speakerMuted: false,
+    devices: { audioinput: [], videoinput: [], audiooutput: [] },
+    selectedDevices: { audioinput: '', videoinput: '', audiooutput: '' },
+    deniedMedia: new Set(),
+    menuAnchor: null,
+    menuRequestId: 0,
+    reclickAnchor: null,
     previewStream: null,
     room: null,
     e2eeWorker: null,
@@ -88,41 +96,31 @@
     remoteAudioElements: new Map(),
   };
 
-  const DEVICE_CONFIGS = [
-    {
-      kind: 'audioinput',
-      label: 'マイク',
-      prejoinSelect: el.prejoinMicSelect,
-      callSelect: el.callMicSelect,
-      fields: [],
-      supported: true,
-    },
-    {
-      kind: 'videoinput',
-      label: 'カメラ',
-      prejoinSelect: el.prejoinCamSelect,
-      callSelect: el.callCamSelect,
-      fields: [],
-      supported: true,
-    },
-    {
-      kind: 'audiooutput',
-      label: 'スピーカー',
-      prejoinSelect: el.prejoinSpeakerSelect,
-      callSelect: el.callSpeakerSelect,
-      fields: [el.prejoinSpeakerField, el.callSpeakerField],
-      supported: supportsSpeakerSelection,
-    },
-  ];
-
-  function setToggleButton(button, isOn, onText, offText, mode = 'off') {
-    button.textContent = isOn ? onText : offText;
-    button.setAttribute('aria-pressed', String(isOn));
-    if (mode === 'off') {
-      button.classList.toggle('is-off', !isOn);
-    } else if (mode === 'active') {
-      button.classList.toggle('is-active', isOn);
+  function setMediaButton(button, { icon, pressed, label, state: visualState = '' }) {
+    button.querySelector('use')?.setAttribute('href', `#${icon}`);
+    button.setAttribute('aria-pressed', String(pressed));
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    if (visualState) {
+      button.dataset.state = visualState;
+    } else {
+      delete button.dataset.state;
     }
+  }
+
+  function syncMediaPair(micBtn, camBtn, micOn, camOn) {
+    setMediaButton(micBtn, {
+      icon: micOn ? 'icon-mic' : 'icon-mic-off',
+      pressed: micOn,
+      label: micOn ? 'マイクをミュート' : 'マイクをオンにする',
+      state: micOn ? '' : 'off',
+    });
+    setMediaButton(camBtn, {
+      icon: camOn ? 'icon-cam' : 'icon-cam-off',
+      pressed: camOn,
+      label: camOn ? 'カメラをオフにする' : 'カメラをオンにする',
+      state: camOn ? '' : 'off',
+    });
   }
 
   function parseRoute() {
@@ -132,27 +130,26 @@
   }
 
   function showView(name) {
+    closeDeviceMenu();
     el.viewStatus.hidden = name !== 'status';
     el.viewPrejoin.hidden = name !== 'prejoin';
     el.viewCall.hidden = name !== 'call';
     el.app.classList.toggle('in-call', name === 'call');
   }
 
-  function showStatus(title, message, canRetry = false) {
+  function showStatus(title, message, canRetry = false, retryLabel = '再確認') {
     stopPreview();
     el.statusTitle.textContent = title;
     el.statusMessage.textContent = message;
+    el.statusMessage.hidden = !message;
+    el.btnRetry.textContent = retryLabel;
     el.statusActions.hidden = !canRetry;
     showView('status');
   }
 
-  function showE2eeEnabledBadges() {
-    for (const badge of [el.prejoinE2eeBadge, el.callE2eeBadge]) {
-      badge.hidden = false;
-      badge.classList.remove('badge-warn');
-      badge.classList.add('badge-ok');
-      badge.textContent = 'E2EE 有効';
-    }
+  function showPrejoinError(msg) {
+    el.prejoinError.hidden = !msg;
+    el.prejoinError.textContent = msg || '';
   }
 
   function stopPreview() {
@@ -166,103 +163,113 @@
     el.previewPlaceholder.hidden = false;
   }
 
+  async function requestMediaPermission(kind) {
+    if (!navigator.mediaDevices?.getUserMedia) return false;
+    const mediaKey = kind === 'videoinput' ? 'video' : 'audio';
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ [mediaKey]: true });
+      for (const track of stream.getTracks()) {
+        track.stop();
+      }
+      state.deniedMedia.delete(mediaKey);
+      await refreshDeviceLists();
+      return true;
+    } catch {
+      state.deniedMedia.add(mediaKey);
+      await refreshDeviceLists();
+      return false;
+    }
+  }
+
   async function updatePreviewCamera() {
     stopPreview();
-    if (!state.prejoinCam || !navigator.mediaDevices?.getUserMedia) {
-      return;
-    }
+    if (!state.prejoinCam || !navigator.mediaDevices?.getUserMedia) return;
     try {
       const camId = state.selectedDevices.videoinput;
       const stream = await navigator.mediaDevices.getUserMedia({
         video: camId ? { deviceId: { exact: camId } } : true,
         audio: false,
       });
+      state.deniedMedia.delete('video');
       state.previewStream = stream;
       el.previewVideo.srcObject = stream;
       el.previewPlaceholder.hidden = true;
       await refreshDeviceLists();
     } catch {
+      state.deniedMedia.add('video');
       state.prejoinCam = false;
       syncPrejoinButtons();
       showPrejoinError('カメラの起動に失敗しました。権限を確認してください。');
     }
   }
 
+  function syncSpeakerButtons() {
+    const blocked = Boolean(state.room && !state.room.canPlaybackAudio);
+    el.audioBanner.hidden = !blocked;
+    const muted = state.speakerMuted;
+    const normal = {
+      icon: muted ? 'icon-speaker-off' : 'icon-speaker',
+      pressed: !muted,
+      label: muted ? 'スピーカーをオンにする' : 'スピーカーをミュート',
+      state: muted ? 'off' : '',
+    };
+    setMediaButton(el.btnPrejoinSpeaker, normal);
+    setMediaButton(
+      el.btnSpeaker,
+      blocked
+        ? {
+            icon: 'icon-speaker-off',
+            pressed: false,
+            label: '音声の自動再生が無効です（クリックして有効化）',
+            state: 'warn',
+          }
+        : normal,
+    );
+  }
+
   function syncPrejoinButtons() {
-    setToggleButton(el.btnPrejoinMic, state.prejoinMic, 'マイク: ON', 'マイク: OFF', 'off');
-    setToggleButton(el.btnPrejoinCam, state.prejoinCam, 'カメラ: ON', 'カメラ: OFF', 'off');
+    syncMediaPair(el.btnPrejoinMic, el.btnPrejoinCam, state.prejoinMic, state.prejoinCam);
+    syncSpeakerButtons();
   }
 
-  function showPrejoinError(msg) {
-    el.prejoinError.hidden = !msg;
-    el.prejoinError.textContent = msg || '';
-  }
-
-  function fillSelect(selectEl, devices, selectedId, fallbackPrefix) {
-    selectEl.replaceChildren();
-    if (devices.length === 0) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = 'デバイスが見つかりません';
-      selectEl.appendChild(opt);
-      selectEl.disabled = true;
-      return '';
+  function updateCaretTooltips() {
+    for (const btn of caretButtons) {
+      const kind = btn.dataset.deviceKind;
+      const list = state.devices[kind] || [];
+      const selected = list.find((d) => d.deviceId === state.selectedDevices[kind]);
+      const name = selected?.label ? `: ${selected.label}` : '';
+      btn.title = `${DEVICE_LABELS[kind]}を選択${name}`;
     }
-    selectEl.disabled = false;
-    devices.forEach((device, idx) => {
-      const opt = document.createElement('option');
-      opt.value = device.deviceId;
-      opt.textContent = device.label || `${fallbackPrefix} ${idx + 1}`;
-      selectEl.appendChild(opt);
-    });
-    const chosen = devices.some((d) => d.deviceId === selectedId)
-      ? selectedId
-      : devices[0].deviceId;
-    selectEl.value = chosen;
-    return chosen;
   }
 
   async function refreshDeviceLists() {
-    if (!navigator.mediaDevices?.enumerateDevices) {
-      return;
-    }
+    if (!navigator.mediaDevices?.enumerateDevices) return;
     try {
       const allDevices = await navigator.mediaDevices.enumerateDevices();
-      for (const cfg of DEVICE_CONFIGS) {
-        const list = allDevices.filter((d) => d.kind === cfg.kind);
-        const visible = cfg.supported && (cfg.fields.length === 0 || list.length > 0);
-        for (const field of cfg.fields) {
-          field.hidden = !visible;
+      for (const kind of Object.keys(DEVICE_LABELS)) {
+        if (kind === 'audiooutput' && !supportsSpeakerSelection) continue;
+        const list = allDevices.filter((d) => d.kind === kind);
+        state.devices[kind] = list;
+        if (!list.some((d) => d.deviceId === state.selectedDevices[kind])) {
+          state.selectedDevices[kind] = list[0]?.deviceId || '';
         }
-        if (!visible) continue;
-        const chosen = fillSelect(
-          cfg.prejoinSelect,
-          list,
-          state.selectedDevices[cfg.kind],
-          cfg.label,
-        );
-        state.selectedDevices[cfg.kind] = chosen;
-        fillSelect(cfg.callSelect, list, chosen, cfg.label);
       }
+      updateCaretTooltips();
     } catch {
       // Ignore enumeration errors before permissions are granted.
     }
   }
 
-  async function applyDeviceSelection(kind, deviceId, fromPrejoin) {
+  async function applyDeviceSelection(kind, deviceId) {
     state.selectedDevices[kind] = deviceId;
-    const cfg = DEVICE_CONFIGS.find((c) => c.kind === kind);
-    if (cfg) {
-      cfg.prejoinSelect.value = deviceId;
-      cfg.callSelect.value = deviceId;
-    }
-    if (fromPrejoin) {
+    updateCaretTooltips();
+    if (!state.room) {
       if (kind === 'videoinput' && state.prejoinCam) {
         await updatePreviewCamera();
       }
       return;
     }
-    if (!state.room || !deviceId) return;
+    if (!deviceId) return;
     await state.room.switchActiveDevice(kind, deviceId).catch(() => {});
     if (kind === 'audiooutput' && supportsSpeakerSelection) {
       for (const { audioEl } of state.remoteAudioElements.values()) {
@@ -271,6 +278,75 @@
         }
       }
     }
+  }
+
+  function closeDeviceMenu() {
+    state.menuRequestId += 1;
+    if (el.deviceMenu.matches(':popover-open')) {
+      el.deviceMenu.hidePopover();
+    }
+  }
+
+  async function openDeviceMenu(kind, anchorBtn) {
+    if (state.menuAnchor === anchorBtn && el.deviceMenu.matches(':popover-open')) {
+      closeDeviceMenu();
+      return;
+    }
+    closeDeviceMenu();
+    const reqId = ++state.menuRequestId;
+
+    const mediaKey = kind === 'videoinput' ? 'video' : 'audio';
+    if (!(state.devices[kind] || []).some((d) => d.label) && !state.deniedMedia.has(mediaKey)) {
+      await requestMediaPermission(kind);
+    } else {
+      await refreshDeviceLists();
+    }
+
+    if (reqId !== state.menuRequestId || !anchorBtn.isConnected || anchorBtn.closest('[hidden]')) {
+      return;
+    }
+
+    const list = state.devices[kind] || [];
+    el.deviceMenu.replaceChildren();
+    let selectedItem = null;
+    if (list.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'device-menu-empty';
+      empty.textContent = 'デバイスが見つかりません';
+      el.deviceMenu.appendChild(empty);
+    } else {
+      list.forEach((device, idx) => {
+        const item = document.createElement('button');
+        const isSelected = device.deviceId === state.selectedDevices[kind];
+        item.type = 'button';
+        item.className = 'device-menu-item';
+        item.setAttribute('role', 'menuitemradio');
+        item.setAttribute('aria-checked', String(isSelected));
+        item.textContent = device.label || `${DEVICE_LABELS[kind]} ${idx + 1}`;
+        item.addEventListener('click', () => {
+          applyDeviceSelection(kind, device.deviceId);
+          closeDeviceMenu();
+        });
+        if (isSelected) selectedItem = item;
+        el.deviceMenu.appendChild(item);
+      });
+    }
+
+    state.menuAnchor = anchorBtn;
+    anchorBtn.setAttribute('aria-expanded', 'true');
+    el.deviceMenu.showPopover();
+
+    const anchorRect = anchorBtn.getBoundingClientRect();
+    const splitRect = anchorBtn.closest('.split-btn')?.getBoundingClientRect() || anchorRect;
+    const menuRect = el.deviceMenu.getBoundingClientRect();
+    const top =
+      anchorRect.top - menuRect.height - 8 >= 8
+        ? anchorRect.top - menuRect.height - 8
+        : anchorRect.bottom + 8;
+    const left = Math.max(8, Math.min(splitRect.left, window.innerWidth - menuRect.width - 8));
+    el.deviceMenu.style.top = `${top}px`;
+    el.deviceMenu.style.left = `${left}px`;
+    (selectedItem || el.deviceMenu.querySelector('.device-menu-item'))?.focus();
   }
 
   async function loadRoom() {
@@ -283,7 +359,6 @@
       showStatus('Odarah Meet', '招待リンクから通話に参加してください。', false);
       return;
     }
-    // Fail-closed: refuse to connect without an E2EE passphrase or browser support.
     if (!state.passphrase) {
       showStatus(
         '暗号化鍵が見つかりません',
@@ -320,19 +395,35 @@
       if (savedName && !el.inputName.value) {
         el.inputName.value = savedName;
       }
-      showE2eeEnabledBadges();
+      state.prejoinMic = true;
+      state.prejoinCam = false;
       syncPrejoinButtons();
       showPrejoinError('');
       showView('prejoin');
-      await refreshDeviceLists();
+
+      const granted = await requestMediaPermission('audioinput');
+      if (!granted && state.prejoinMic && !state.room && !el.viewPrejoin.hidden) {
+        state.prejoinMic = false;
+        syncPrejoinButtons();
+        showPrejoinError('マイクの権限が許可されなかったためオフにしました。');
+      }
     } catch {
       showStatus('接続エラー', 'サーバーと通信できませんでした。', true);
     }
   }
 
   function initialOf(name) {
-    const trimmed = (name || '?').trim();
-    return Array.from(trimmed)[0]?.toUpperCase() || '?';
+    return Array.from((name || '?').trim())[0]?.toUpperCase() || '?';
+  }
+
+  function createIconSvg(iconId, className = 'icon-sm') {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', className);
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttribute('href', `#${iconId}`);
+    svg.appendChild(use);
+    return svg;
   }
 
   function createTileEntry(isLocal, isScreen) {
@@ -352,7 +443,8 @@
     const nameEl = document.createElement('span');
     const mutedEl = document.createElement('span');
     mutedEl.className = 'tile-muted';
-    mutedEl.textContent = 'ミュート';
+    mutedEl.setAttribute('aria-label', 'ミュート');
+    mutedEl.appendChild(createIconSvg('icon-mic-off'));
     mutedEl.hidden = true;
     labelEl.append(nameEl, mutedEl);
 
@@ -365,8 +457,6 @@
       mutedEl,
       videoEl: null,
       attachedTrack: null,
-      isLocal,
-      isScreen,
     };
   }
 
@@ -418,9 +508,7 @@
         const video = videoTrack.attach();
         video.playsInline = true;
         video.autoplay = true;
-        if (isLocal) {
-          video.muted = true;
-        }
+        if (isLocal) video.muted = true;
         entry.root.insertBefore(video, entry.labelEl);
         entry.videoEl = video;
         entry.attachedTrack = videoTrack;
@@ -459,14 +547,10 @@
     }
 
     for (const id of Array.from(state.cameraTiles.keys())) {
-      if (!activeIds.has(id)) {
-        removeTile(state.cameraTiles, id);
-      }
+      if (!activeIds.has(id)) removeTile(state.cameraTiles, id);
     }
     for (const id of Array.from(state.screenTiles.keys())) {
-      if (!activeScreenIds.has(id)) {
-        removeTile(state.screenTiles, id);
-      }
+      if (!activeScreenIds.has(id)) removeTile(state.screenTiles, id);
     }
     el.screenshareGrid.hidden = state.screenTiles.size === 0;
   }
@@ -477,11 +561,18 @@
     }
   }
 
+  function syncRemoteAudioMute() {
+    for (const { audioEl } of state.remoteAudioElements.values()) {
+      audioEl.muted = state.speakerMuted;
+    }
+  }
+
   function attachRemoteAudio(track, publication) {
     if (track.kind !== LK.Track.Kind.Audio) return;
     detachRemoteAudio(publication.trackSid);
     const audioEl = track.attach();
     audioEl.autoplay = true;
+    audioEl.muted = state.speakerMuted;
     const speakerId = state.selectedDevices.audiooutput;
     if (supportsSpeakerSelection && speakerId && typeof audioEl.setSinkId === 'function') {
       audioEl.setSinkId(speakerId).catch(() => {});
@@ -492,47 +583,61 @@
 
   function detachRemoteAudio(trackSid) {
     const existing = state.remoteAudioElements.get(trackSid);
-    if (existing) {
-      existing.track.detach(existing.audioEl);
-      existing.audioEl.remove();
-      state.remoteAudioElements.delete(trackSid);
-    }
+    if (!existing) return;
+    existing.track.detach(existing.audioEl);
+    existing.audioEl.remove();
+    state.remoteAudioElements.delete(trackSid);
   }
 
-  function clearRemoteAudio() {
-    for (const trackSid of Array.from(state.remoteAudioElements.keys())) {
-      detachRemoteAudio(trackSid);
+  async function enableAudioPlayback() {
+    if (!state.room) return;
+    await state.room.startAudio().catch(() => {});
+    state.speakerMuted = false;
+    syncRemoteAudioMute();
+    syncSpeakerButtons();
+  }
+
+  function toggleSpeaker() {
+    if (state.room && !state.room.canPlaybackAudio) {
+      enableAudioPlayback();
+      return;
     }
+    state.speakerMuted = !state.speakerMuted;
+    syncRemoteAudioMute();
+    syncSpeakerButtons();
   }
 
   function syncCallControls() {
     const lp = state.room?.localParticipant;
     if (!lp) return;
-
-    setToggleButton(el.btnMic, lp.isMicrophoneEnabled, 'マイク ON', 'マイク OFF', 'off');
-    setToggleButton(el.btnCam, lp.isCameraEnabled, 'カメラ ON', 'カメラ OFF', 'off');
-    setToggleButton(el.btnScreen, lp.isScreenShareEnabled, '共有停止', '画面共有', 'active');
+    syncMediaPair(el.btnMic, el.btnCam, lp.isMicrophoneEnabled, lp.isCameraEnabled);
+    setMediaButton(el.btnScreen, {
+      icon: 'icon-screen',
+      pressed: lp.isScreenShareEnabled,
+      label: lp.isScreenShareEnabled ? '画面共有を停止' : '画面共有',
+      state: lp.isScreenShareEnabled ? 'active' : '',
+    });
+    syncSpeakerButtons();
   }
 
-  function toggleSidePanel(panel) {
-    const openChat = panel === 'chat' && el.chatPanel.hidden;
-    const openDevices = panel === 'devices' && el.devicesPanel.hidden;
+  function updateChatUnread(count) {
+    state.unreadCount = count;
+    el.chatUnread.textContent = String(count);
+    el.chatUnread.hidden = count === 0;
+    const label = count > 0 ? `チャット（${count}件の未読）` : 'チャット';
+    el.btnChat.setAttribute('aria-label', label);
+    el.btnChat.title = label;
+  }
 
-    el.chatPanel.hidden = !openChat;
-    el.devicesPanel.hidden = !openDevices;
-
-    el.btnChat.setAttribute('aria-pressed', String(openChat));
-    el.btnChat.classList.toggle('is-active', openChat);
-    el.btnDevices.setAttribute('aria-pressed', String(openDevices));
-    el.btnDevices.classList.toggle('is-active', openDevices);
-
-    if (openChat) {
-      state.unreadCount = 0;
-      el.chatUnread.hidden = true;
+  function toggleChatPanel(open = el.chatPanel.hidden) {
+    el.chatPanel.hidden = !open;
+    el.btnChat.setAttribute('aria-pressed', String(open));
+    if (open) {
+      el.btnChat.dataset.state = 'active';
+      updateChatUnread(0);
       el.chatInput.focus();
-    }
-    if (openDevices) {
-      refreshDeviceLists();
+    } else {
+      delete el.btnChat.dataset.state;
     }
   }
 
@@ -560,14 +665,15 @@
     el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
 
     if (!isSelf && el.chatPanel.hidden) {
-      state.unreadCount += 1;
-      el.chatUnread.textContent = String(state.unreadCount);
-      el.chatUnread.hidden = false;
+      updateChatUnread(state.unreadCount + 1);
     }
   }
 
   function cleanupCall() {
-    clearRemoteAudio();
+    closeDeviceMenu();
+    for (const trackSid of Array.from(state.remoteAudioElements.keys())) {
+      detachRemoteAudio(trackSid);
+    }
     for (const id of Array.from(state.cameraTiles.keys())) {
       removeTile(state.cameraTiles, id);
     }
@@ -586,14 +692,12 @@
       state.e2eeWorker = null;
     }
     state.activeSpeakers.clear();
-    state.unreadCount = 0;
-    el.chatUnread.hidden = true;
+    state.speakerMuted = false;
+    updateChatUnread(0);
     el.chatMessages.replaceChildren();
-    el.chatPanel.hidden = true;
-    el.devicesPanel.hidden = true;
-    el.btnChat.classList.remove('is-active');
-    el.btnDevices.classList.remove('is-active');
-    el.btnEnableAudio.hidden = true;
+    toggleChatPanel(false);
+    el.audioBanner.hidden = true;
+    el.e2eeBanner.hidden = true;
     el.callConnState.hidden = true;
   }
 
@@ -609,6 +713,7 @@
 
     try {
       stopPreview();
+      closeDeviceMenu();
 
       const res = await fetch(`/api/rooms/${encodeURIComponent(state.roomId)}/token`, {
         method: 'POST',
@@ -638,16 +743,17 @@
         videoCaptureDefaults: state.selectedDevices.videoinput
           ? { deviceId: state.selectedDevices.videoinput }
           : undefined,
-        encryption: {
-          keyProvider,
-          worker: state.e2eeWorker,
-        },
+        encryption: { keyProvider, worker: state.e2eeWorker },
       });
       state.room = room;
 
       await keyProvider.setKey(state.passphrase);
       await room.setE2EEEnabled(true);
 
+      const syncAll = () => {
+        syncCallControls();
+        syncParticipants();
+      };
       room.on(LK.RoomEvent.ParticipantConnected, syncParticipants);
       room.on(LK.RoomEvent.ParticipantDisconnected, (participant) => {
         for (const pub of participant.audioTrackPublications.values()) {
@@ -656,47 +762,29 @@
         syncParticipants();
       });
       room.on(LK.RoomEvent.TrackSubscribed, (track, publication) => {
-        if (track.kind === LK.Track.Kind.Audio) {
-          attachRemoteAudio(track, publication);
-        }
+        if (track.kind === LK.Track.Kind.Audio) attachRemoteAudio(track, publication);
         syncParticipants();
       });
       room.on(LK.RoomEvent.TrackUnsubscribed, (track, publication) => {
-        if (track.kind === LK.Track.Kind.Audio) {
-          detachRemoteAudio(publication.trackSid);
-        }
+        if (track.kind === LK.Track.Kind.Audio) detachRemoteAudio(publication.trackSid);
         syncParticipants();
       });
-      room.on(LK.RoomEvent.TrackMuted, () => {
-        syncCallControls();
-        syncParticipants();
-      });
-      room.on(LK.RoomEvent.TrackUnmuted, () => {
-        syncCallControls();
-        syncParticipants();
-      });
-      room.on(LK.RoomEvent.LocalTrackPublished, () => {
-        syncCallControls();
-        syncParticipants();
-      });
-      room.on(LK.RoomEvent.LocalTrackUnpublished, () => {
-        syncCallControls();
-        syncParticipants();
-      });
+      room.on(LK.RoomEvent.TrackMuted, syncAll);
+      room.on(LK.RoomEvent.TrackUnmuted, syncAll);
+      room.on(LK.RoomEvent.LocalTrackPublished, syncAll);
+      room.on(LK.RoomEvent.LocalTrackUnpublished, syncAll);
       room.on(LK.RoomEvent.ActiveSpeakersChanged, (speakers) => {
         state.activeSpeakers = new Set(speakers.map((p) => p.identity));
         updateSpeakingIndicators();
       });
-      room.on(LK.RoomEvent.AudioPlaybackStatusChanged, () => {
-        el.btnEnableAudio.hidden = room.canPlaybackAudio;
+      room.on(LK.RoomEvent.AudioPlaybackStatusChanged, syncSpeakerButtons);
+      room.on(LK.RoomEvent.EncryptionError, () => {
+        el.e2eeBanner.hidden = false;
       });
       room.on(LK.RoomEvent.ConnectionStateChanged, (connState) => {
-        if (connState === LK.ConnectionState.Reconnecting) {
-          el.callConnState.textContent = '再接続中...';
-          el.callConnState.hidden = false;
-        } else {
-          el.callConnState.hidden = true;
-        }
+        const reconnecting = connState === LK.ConnectionState.Reconnecting;
+        el.callConnState.textContent = reconnecting ? '再接続中...' : '';
+        el.callConnState.hidden = !reconnecting;
       });
       room.on(LK.RoomEvent.DataReceived, (payload, participant, _kind, topic) => {
         if (topic !== CHAT_TOPIC) return;
@@ -712,7 +800,7 @@
       });
       room.on(LK.RoomEvent.Disconnected, () => {
         cleanupCall();
-        showStatus('通話から退出しました', '再参加する場合は下のボタンを押してください。', true);
+        showStatus('通話から退出しました', '', true, '再参加');
       });
 
       await room.connect(serverUrl, token);
@@ -720,30 +808,20 @@
       if (supportsSpeakerSelection && state.selectedDevices.audiooutput) {
         room.switchActiveDevice('audiooutput', state.selectedDevices.audiooutput).catch(() => {});
       }
-
       if (state.prejoinMic) {
-        try {
-          await room.localParticipant.setMicrophoneEnabled(true);
-        } catch {
-          // Allow joining even if mic permission was denied.
-        }
+        await room.localParticipant.setMicrophoneEnabled(true).catch(() => {});
       }
       if (state.prejoinCam) {
-        try {
-          await room.localParticipant.setCameraEnabled(true);
-        } catch {
-          // Allow joining even if camera permission was denied.
-        }
+        await room.localParticipant.setCameraEnabled(true).catch(() => {});
       }
 
       sessionStorage.setItem('meet_display_name', displayName);
       showView('call');
-      el.btnEnableAudio.hidden = room.canPlaybackAudio;
-      syncCallControls();
-      syncParticipants();
+      syncAll();
       await refreshDeviceLists();
     } catch (err) {
       cleanupCall();
+      syncPrejoinButtons();
       showPrejoinError(err instanceof Error ? err.message : '接続に失敗しました。');
       showView('prejoin');
     } finally {
@@ -755,25 +833,72 @@
   // Event listeners
   el.btnRetry.addEventListener('click', loadRoom);
 
-  el.btnPrejoinMic.addEventListener('click', () => {
-    state.prejoinMic = !state.prejoinMic;
+  el.btnPrejoinMic.addEventListener('click', async () => {
+    showPrejoinError('');
+    if (state.prejoinMic) {
+      state.prejoinMic = false;
+      syncPrejoinButtons();
+      return;
+    }
+    const granted = await requestMediaPermission('audioinput');
+    if (granted) {
+      state.prejoinMic = true;
+    } else {
+      showPrejoinError('マイクの起動に失敗しました。権限を確認してください。');
+    }
     syncPrejoinButtons();
   });
 
   el.btnPrejoinCam.addEventListener('click', async () => {
+    showPrejoinError('');
     state.prejoinCam = !state.prejoinCam;
     syncPrejoinButtons();
     await updatePreviewCamera();
   });
 
-  for (const cfg of DEVICE_CONFIGS) {
-    cfg.prejoinSelect.addEventListener('change', () => {
-      applyDeviceSelection(cfg.kind, cfg.prejoinSelect.value, true);
+  el.btnPrejoinSpeaker.addEventListener('click', toggleSpeaker);
+  el.btnSpeaker.addEventListener('click', toggleSpeaker);
+  el.btnEnableAudio.addEventListener('click', enableAudioPlayback);
+
+  for (const btn of caretButtons) {
+    btn.addEventListener('pointerdown', () => {
+      state.reclickAnchor =
+        state.menuAnchor === btn && el.deviceMenu.matches(':popover-open') ? btn : null;
     });
-    cfg.callSelect.addEventListener('change', () => {
-      applyDeviceSelection(cfg.kind, cfg.callSelect.value, false);
+    btn.addEventListener('click', () => {
+      const wasReclick = state.reclickAnchor === btn;
+      state.reclickAnchor = null;
+      if (!wasReclick) openDeviceMenu(btn.dataset.deviceKind, btn);
     });
   }
+
+  let restoreFocusTo = null;
+  el.deviceMenu.addEventListener('beforetoggle', (event) => {
+    if (event.newState === 'closed' && el.deviceMenu.contains(document.activeElement)) {
+      restoreFocusTo = state.menuAnchor;
+    }
+  });
+  el.deviceMenu.addEventListener('toggle', (event) => {
+    if (event.newState !== 'closed') return;
+    el.deviceMenu.replaceChildren();
+    if (state.menuAnchor) {
+      state.menuAnchor.setAttribute('aria-expanded', 'false');
+      state.menuAnchor = null;
+    }
+    if (restoreFocusTo?.isConnected && !restoreFocusTo.closest('[hidden]')) {
+      restoreFocusTo.focus();
+    }
+    restoreFocusTo = null;
+  });
+
+  window.addEventListener('resize', closeDeviceMenu);
+  window.addEventListener(
+    'scroll',
+    (event) => {
+      if (event.target !== el.deviceMenu) closeDeviceMenu();
+    },
+    true,
+  );
 
   el.prejoinForm.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -785,58 +910,30 @@
     await joinRoom(name);
   });
 
-  el.btnMic.addEventListener('click', async () => {
+  async function toggleLocalTrack(action, refreshDevices = false) {
     const lp = state.room?.localParticipant;
     if (!lp) return;
-    try {
-      await lp.setMicrophoneEnabled(!lp.isMicrophoneEnabled);
-      syncCallControls();
-      syncParticipants();
-    } catch {
-      // Ignore permission failure.
-    }
-  });
+    await action(lp).catch(() => {});
+    syncCallControls();
+    syncParticipants();
+    if (refreshDevices) await refreshDeviceLists();
+  }
 
-  el.btnCam.addEventListener('click', async () => {
-    const lp = state.room?.localParticipant;
-    if (!lp) return;
-    try {
-      await lp.setCameraEnabled(!lp.isCameraEnabled);
-      syncCallControls();
-      syncParticipants();
-    } catch {
-      // Ignore permission failure.
-    }
-  });
+  el.btnMic.addEventListener('click', () =>
+    toggleLocalTrack((lp) => lp.setMicrophoneEnabled(!lp.isMicrophoneEnabled), true),
+  );
+  el.btnCam.addEventListener('click', () =>
+    toggleLocalTrack((lp) => lp.setCameraEnabled(!lp.isCameraEnabled), true),
+  );
+  el.btnScreen.addEventListener('click', () =>
+    toggleLocalTrack((lp) => lp.setScreenShareEnabled(!lp.isScreenShareEnabled)),
+  );
 
-  el.btnScreen.addEventListener('click', async () => {
-    const lp = state.room?.localParticipant;
-    if (!lp) return;
-    try {
-      await lp.setScreenShareEnabled(!lp.isScreenShareEnabled);
-      syncCallControls();
-      syncParticipants();
-    } catch {
-      // User cancelled screen picker.
-    }
-  });
+  el.btnChat.addEventListener('click', () => toggleChatPanel());
+  el.btnCloseChat.addEventListener('click', () => toggleChatPanel(false));
 
-  el.btnDevices.addEventListener('click', () => toggleSidePanel('devices'));
-  el.btnCloseDevices.addEventListener('click', () => toggleSidePanel('none'));
-
-  el.btnChat.addEventListener('click', () => toggleSidePanel('chat'));
-  el.btnCloseChat.addEventListener('click', () => toggleSidePanel('none'));
-
-  el.btnEnableAudio.addEventListener('click', async () => {
-    if (!state.room) return;
-    await state.room.startAudio();
-    el.btnEnableAudio.hidden = state.room.canPlaybackAudio;
-  });
-
-  el.btnLeave.addEventListener('click', async () => {
-    if (state.room) {
-      await state.room.disconnect();
-    }
+  el.btnLeave.addEventListener('click', () => {
+    state.room?.disconnect();
   });
 
   el.chatForm.addEventListener('submit', async (event) => {
@@ -854,15 +951,11 @@
     }
   });
 
-  if (navigator.mediaDevices?.addEventListener) {
-    navigator.mediaDevices.addEventListener('devicechange', refreshDeviceLists);
-  }
+  navigator.mediaDevices?.addEventListener?.('devicechange', refreshDeviceLists);
 
   window.addEventListener('beforeunload', () => {
     stopPreview();
-    if (state.room) {
-      state.room.disconnect();
-    }
+    state.room?.disconnect();
   });
 
   loadRoom();
