@@ -326,7 +326,12 @@ in
   nix.channel.enable = false;
   boot.tmp.cleanOnBoot = true;
 
-  nix.settings.auto-optimise-store = true;
+  nix.settings = {
+    # Fetch even trivial system derivations from caches; never build on hosts.
+    always-allow-substitutes = true;
+    auto-optimise-store = true;
+    max-jobs = 0;
+  };
 
   nix.gc = {
     automatic = true;
