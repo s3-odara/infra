@@ -32,3 +32,16 @@ updates:
       all:
         patterns:
           - "*"
+
+  - package-ecosystem: npm
+    directory: /packages/meet-web
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-type: all
+    cooldown:
+      default-days: 7
+    groups:
+      all:
+        patterns:
+          - "*"

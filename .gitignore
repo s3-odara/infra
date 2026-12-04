@@ -21,6 +21,9 @@ override.tf.json
 # Rust build artifacts (any package)
 target/
 
+# Node.js dependencies (any package)
+node_modules/
+
 # Local agent tooling working directory
 .agents/
 
