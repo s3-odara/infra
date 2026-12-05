@@ -200,6 +200,39 @@ function useRoomDeviceSync(room: Room, devices: DevicesApi) {
   }, [room, devices.audioProcessing]);
 }
 
+function useFocusedTile<T extends { id: string; kind: 'screen' | 'participant' }>(
+  tiles: readonly T[],
+) {
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const prevScreensRef = useRef<Set<string>>(new Set());
+
+  const screenIds = tiles.filter((t) => t.kind === 'screen').map((t) => t.id);
+  const addedScreen = screenIds.find((id) => !prevScreensRef.current.has(id));
+
+  let effectiveId = focusedId;
+  if (addedScreen) {
+    effectiveId = addedScreen;
+  } else if (effectiveId && (tiles.length <= 1 || !tiles.some((t) => t.id === effectiveId))) {
+    effectiveId = screenIds[0] ?? null;
+  }
+
+  useEffect(() => {
+    prevScreensRef.current = new Set(screenIds);
+    if (effectiveId !== focusedId) setFocusedId(effectiveId);
+  });
+
+  const focusedTile =
+    tiles.length > 1 && effectiveId ? (tiles.find((t) => t.id === effectiveId) ?? null) : null;
+  const stripTiles = focusedTile ? tiles.filter((t) => t.id !== focusedTile.id) : [];
+
+  const toggleFocus = (id: string) => {
+    if (tiles.length <= 1) return;
+    setFocusedId((prev) => (prev === id ? null : id));
+  };
+
+  return { focusedTile, stripTiles, toggleFocus };
+}
+
 export function CallView({
   connected,
   roomName,
@@ -262,10 +295,53 @@ export function CallView({
   const remoteParticipants = Array.from(room.remoteParticipants.values());
   const participants: Participant[] = [lp, ...remoteParticipants];
 
-  const screenItems = participants.flatMap((p) => {
-    const track = getActiveVideoTrack(p, Track.Source.ScreenShare);
-    return track ? [{ participant: p, track }] : [];
-  });
+  const tiles = [
+    ...participants.flatMap((participant) => {
+      const track = getActiveVideoTrack(participant, Track.Source.ScreenShare);
+      return track
+        ? [{ id: `screen:${participant.identity}`, kind: 'screen' as const, participant, track }]
+        : [];
+    }),
+    ...participants.map((participant) => ({
+      id: `participant:${participant.identity}`,
+      kind: 'participant' as const,
+      participant,
+    })),
+  ];
+
+  const { focusedTile, stripTiles, toggleFocus } = useFocusedTile(tiles);
+
+  const renderTile = (tile: (typeof tiles)[number]) => {
+    if (tile.kind === 'screen') {
+      const { participant, track } = tile;
+      return (
+        <div
+          key={tile.id}
+          class="tile is-screen is-clickable"
+          onClick={() => toggleFocus(tile.id)}
+        >
+          <TrackVideo track={track} muted={participant === lp} />
+          <div class="tile-label">
+            <span>{participant.name || participant.identity} の画面</span>
+          </div>
+        </div>
+      );
+    }
+    const { participant } = tile;
+    return (
+      <ParticipantTile
+        key={tile.id}
+        participant={participant}
+        isLocal={participant === lp}
+        speaking={activeSpeakers.has(participant.identity)}
+        volume={participantVolumes[participant.identity] ?? 1}
+        onSelect={tiles.length > 1 ? () => toggleFocus(tile.id) : undefined}
+        onVolumeChange={(vol) =>
+          setParticipantVolumes((prev) => ({ ...prev, [participant.identity]: vol }))
+        }
+      />
+    );
+  };
 
   const remoteAudios = remoteParticipants.flatMap((p) =>
     Array.from(p.audioTrackPublications.values()).flatMap((pub) =>
@@ -328,34 +404,15 @@ export function CallView({
       )}
 
       <div class="call-body">
-        <div class="stage">
-          {screenItems.length > 0 && (
-            <div class="screenshare-grid">
-              {screenItems.map(({ participant, track }) => (
-                <div key={participant.identity} class="tile is-screen">
-                  <TrackVideo track={track} muted={participant === lp} />
-                  <div class="tile-label">
-                    <span>{participant.name || participant.identity} の画面</span>
-                  </div>
-                </div>
-              ))}
-            </div>
+        <div class={`stage${focusedTile ? ' is-focused' : ''}`}>
+          {focusedTile ? (
+            <>
+              <div class="focus-main">{renderTile(focusedTile)}</div>
+              <div class="tile-strip">{stripTiles.map(renderTile)}</div>
+            </>
+          ) : (
+            <div class="participant-grid">{tiles.map(renderTile)}</div>
           )}
-
-          <div class="participant-grid">
-            {participants.map((participant) => (
-              <ParticipantTile
-                key={participant.identity}
-                participant={participant}
-                isLocal={participant === lp}
-                speaking={activeSpeakers.has(participant.identity)}
-                volume={participantVolumes[participant.identity] ?? 1}
-                onVolumeChange={(vol) =>
-                  setParticipantVolumes((prev) => ({ ...prev, [participant.identity]: vol }))
-                }
-              />
-            ))}
-          </div>
         </div>
 
         {chatOpen && (
@@ -425,12 +482,14 @@ function ParticipantTile({
   isLocal,
   speaking,
   volume,
+  onSelect,
   onVolumeChange,
 }: {
   participant: Participant;
   isLocal: boolean;
   speaking: boolean;
   volume: number;
+  onSelect?: () => void;
   onVolumeChange: (vol: number) => void;
 }) {
   const popover = usePopover<HTMLButtonElement>();
@@ -444,7 +503,15 @@ function ParticipantTile({
 
   return (
     <div
-      class={`tile${isLocal ? ' is-local-camera' : ''}${speaking ? ' is-speaking' : ''}`}
+      class={`tile${isLocal ? ' is-local-camera' : ''}${speaking ? ' is-speaking' : ''}${onSelect ? ' is-clickable' : ''}`}
+      onClick={
+        onSelect
+          ? (e) => {
+              if ((e.target as Element | null)?.closest('button, input, [popover]')) return;
+              onSelect();
+            }
+          : undefined
+      }
       onContextMenu={
         isLocal
           ? undefined

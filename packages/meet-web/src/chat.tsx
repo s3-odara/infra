@@ -95,7 +95,9 @@ export function ChatPanel({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    inputRef.current?.focus();
+    if (window.matchMedia('(pointer: fine)').matches) {
+      inputRef.current?.focus();
+    }
   }, []);
 
   useEffect(() => {

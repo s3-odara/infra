@@ -187,7 +187,7 @@ body,
   border: none;
   background: var(--input);
   color: var(--text);
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 
 .field input:focus {
@@ -477,6 +477,7 @@ body,
 }
 
 .call-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -486,17 +487,48 @@ body,
 .stage {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 8px 16px;
   overflow: auto;
+  container-type: size;
 }
 
-.screenshare-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 12px;
+.stage.is-focused {
+  overflow: hidden;
+}
+
+.focus-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.focus-main > .tile {
+  width: 100%;
+  height: 100%;
+}
+
+.focus-main > .tile video {
+  object-fit: contain;
+}
+
+.tile-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  justify-content: safe center;
+}
+
+.tile-strip > .tile {
+  flex: 0 0 auto;
+  height: 112px;
+  aspect-ratio: 16 / 9;
 }
 
 .participant-grid {
@@ -507,15 +539,25 @@ body,
   align-content: center;
 }
 
+.participant-grid > .tile {
+  width: 100%;
+  max-width: calc(100cqh * 16 / 9);
+  justify-self: center;
+  aspect-ratio: 16 / 9;
+}
+
 .tile {
   position: relative;
-  aspect-ratio: 16 / 9;
   background: var(--bg);
   border-radius: var(--radius);
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.tile.is-clickable {
+  cursor: pointer;
 }
 
 .tile.is-speaking::after {
@@ -528,7 +570,6 @@ body,
 }
 
 .tile.is-screen {
-  max-height: 62vh;
   background: #000;
 }
 
@@ -612,6 +653,27 @@ body,
   color: var(--danger);
 }
 
+.tile-strip .tile-avatar {
+  width: 44px;
+  height: 44px;
+  font-size: 1rem;
+}
+
+.tile-strip .tile-label {
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 6px;
+  font-size: 0.75rem;
+  max-width: calc(100% - 12px);
+}
+
+.tile-strip .tile-vol-btn {
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+}
+
 .side-panel {
   width: 320px;
   max-width: 100%;
@@ -686,7 +748,7 @@ body,
   border: none;
   background: var(--surface-hover);
   color: var(--text);
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 
 .chat-form input:focus {
@@ -724,11 +786,15 @@ body,
 
 @media (max-width: 720px) {
   .side-panel {
-    position: fixed;
-    inset: 44px 0 68px 0;
+    position: absolute;
+    inset: 0;
     width: auto;
     margin: 0;
     border-radius: 0;
     z-index: 20;
+  }
+
+  .tile-strip > .tile {
+    height: 84px;
   }
 }
