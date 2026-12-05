@@ -1,25 +1,65 @@
 {
-  fetchurl,
-  gnutar,
-  runCommand,
+  esbuild,
+  importNpmLock,
+  lib,
+  nodejs,
+  stdenvNoCC,
+  typescript,
 }:
 
-let
-  livekitClientVersion = "2.26.1";
-  livekitClientTarball = fetchurl {
-    url = "https://registry.npmjs.org/livekit-client/-/livekit-client-${livekitClientVersion}.tgz";
-    hash = "sha256-N4vA/xs5Fmw0MxOHaGPfjlwZvMnxZUBg4sGHfxyg5NA=";
+stdenvNoCC.mkDerivation {
+  pname = "meet-web";
+  version = "0.1.0";
+
+  src = lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.unions [
+      ./index.html
+      ./styles.css
+      ./package.json
+      ./package-lock.json
+      ./tsconfig.json
+      ./src
+    ];
   };
-in
-runCommand "meet-web-${livekitClientVersion}" { } ''
-  mkdir -p "$out/assets"
-  cp ${./index.html} "$out/index.html"
-  cp ${./styles.css} "$out/assets/styles.css"
-  cp ${./app.js} "$out/assets/app.js"
-  ${gnutar}/bin/tar -xzOf ${livekitClientTarball} package/dist/livekit-client.umd.js \
-    > "$out/assets/livekit-client.umd.js"
-  ${gnutar}/bin/tar -xzOf ${livekitClientTarball} package/dist/livekit-client.e2ee.worker.js \
-    > "$out/assets/livekit-client.e2ee.worker.js"
-  test -s "$out/assets/livekit-client.umd.js"
-  test -s "$out/assets/livekit-client.e2ee.worker.js"
-''
+
+  npmDeps = importNpmLock {
+    npmRoot = ./.;
+  };
+
+  nativeBuildInputs = [
+    esbuild
+    importNpmLock.npmConfigHook
+    nodejs
+    typescript
+  ];
+
+  buildPhase = ''
+    runHook preBuild
+
+    tsc --noEmit -p tsconfig.json
+    esbuild src/main.tsx \
+      --bundle \
+      --minify \
+      --format=iife \
+      --target=es2022 \
+      --outfile=app.js
+
+    runHook postBuild
+  '';
+
+  installPhase = ''
+    runHook preInstall
+
+    mkdir -p "$out/assets"
+    cp index.html "$out/index.html"
+    cp styles.css "$out/assets/styles.css"
+    cp app.js "$out/assets/app.js"
+    cp node_modules/livekit-client/dist/livekit-client.e2ee.worker.js \
+      "$out/assets/livekit-client.e2ee.worker.js"
+    test -s "$out/assets/app.js"
+    test -s "$out/assets/livekit-client.e2ee.worker.js"
+
+    runHook postInstall
+  '';
+}

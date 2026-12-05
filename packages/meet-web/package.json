@@ -1,0 +1,10 @@
+{
+  "name": "meet-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "livekit-client": "^2.26.1",
+    "preact": "^11.2.0"
+  }
+}
