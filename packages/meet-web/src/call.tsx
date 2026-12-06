@@ -477,6 +477,8 @@ export function CallView({
   );
 }
 
+const MAX_VOLUME_PCT = 300;
+
 function ParticipantTile({
   participant,
   isLocal,
@@ -500,6 +502,10 @@ function ParticipantTile({
   const isMuted = !(micPub && !micPub.isMuted);
   const pct = Math.round(volume * 100);
   const volMuted = volume === 0;
+  const setPct = (next: number) => {
+    const clamped = Math.min(MAX_VOLUME_PCT, Math.max(0, next));
+    if (clamped !== pct) onVolumeChange(clamped / 100);
+  };
 
   return (
     <div
@@ -512,14 +518,7 @@ function ParticipantTile({
             }
           : undefined
       }
-      onContextMenu={
-        isLocal
-          ? undefined
-          : (e) => {
-              e.preventDefault();
-              popover.show();
-            }
-      }
+      onContextMenu={isLocal ? undefined : popover.onContextMenu}
     >
       {camTrack ? (
         <TrackVideo track={camTrack} muted={isLocal} />
@@ -549,7 +548,14 @@ function ParticipantTile({
             <Icon id={volMuted ? 'icon-speaker-off' : 'icon-speaker'} small />
           </button>
           <AnchoredPopover popover={popover} role="dialog">
-            <div class="volume-control">
+            <div
+              class="volume-control"
+              onWheel={(e) => {
+                if (e.deltaY === 0) return;
+                e.preventDefault();
+                setPct(pct - Math.sign(e.deltaY));
+              }}
+            >
               <div class="volume-header">
                 <span>{displayName} の音量</span>
                 <span>{pct}%</span>
@@ -558,11 +564,11 @@ function ParticipantTile({
                 type="range"
                 class="volume-slider"
                 min={0}
-                max={200}
-                step={5}
+                max={MAX_VOLUME_PCT}
+                step={1}
                 value={pct}
                 aria-label={`${displayName} の音量`}
-                onInput={(e) => onVolumeChange(Number(e.currentTarget.value) / 100)}
+                onInput={(e) => setPct(Number(e.currentTarget.value))}
               />
             </div>
           </AnchoredPopover>
