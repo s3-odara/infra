@@ -72,6 +72,10 @@ let
     MemoryDenyWriteExecute = true;
     CapabilityBoundingSet = "";
     SystemCallArchitectures = "native";
+    SystemCallFilter = [
+      "@system-service"
+      "~@privileged"
+    ];
     UMask = "0077";
     RestrictAddressFamilies = [
       "AF_UNIX"

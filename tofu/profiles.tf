@@ -3,6 +3,18 @@ resource "incus_profile" "default" {
   project     = incus_project.user.name
   description = "Default restricted-user profile"
 
+  config = {
+    "security.syscalls.deny" = join("\n", [
+      "perf_event_open errno 1",
+      "io_setup errno 1",
+      "io_submit errno 1",
+      "io_getevents errno 1",
+      "io_cancel errno 1",
+      "io_destroy errno 1",
+      "ptrace errno 1",
+    ])
+  }
+
   device {
     name = "root"
     type = "disk"

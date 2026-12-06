@@ -113,8 +113,13 @@ in
         ""
         journalUpload
       ];
+      CapabilityBoundingSet = "";
       NoNewPrivileges = true;
+      PrivateDevices = true;
       PrivateTmp = true;
+      ProtectClock = true;
+      ProtectHostname = true;
+      ProtectKernelLogs = true;
       ProtectSystem = "strict";
       ProtectHome = true;
       ProtectKernelTunables = true;
@@ -124,6 +129,12 @@ in
       RestrictRealtime = true;
       RestrictNamespaces = true;
       LockPersonality = true;
+      MemoryDenyWriteExecute = true;
+      SystemCallArchitectures = "native";
+      SystemCallFilter = [
+        "@system-service"
+        "~@privileged"
+      ];
       UMask = "0077";
       RestrictAddressFamilies = [
         "AF_UNIX"
