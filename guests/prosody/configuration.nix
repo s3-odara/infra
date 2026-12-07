@@ -226,6 +226,7 @@ in
       ssl_ports = { 443 }
       c2s_direct_tls_ports = { 5223 }
       s2s_direct_tls_ports = { 5270 }
+      tls_profile_version = "latest"
       tls_server_end_point_hash = "auto"
       limits = {
         c2s = { rate = "10kb/s"; max_connections_per_ip = 30 };
