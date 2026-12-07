@@ -55,6 +55,7 @@ in
   systemd.services.wg-quick-wg0 = {
     bindsTo = [ "nftables.service" ];
     after = [ "nftables.service" ];
+    serviceConfig.RestrictNamespaces = true;
   };
 
   sops.secrets = {

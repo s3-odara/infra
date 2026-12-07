@@ -210,6 +210,7 @@ in
   # The module creates /var/lib/tuwunel before start and runs this as its user.
   systemd.services.tuwunel = {
     serviceConfig = {
+      CapabilityBoundingSet = "";
       StateDirectory = [ "tuwunel-backups" ];
       ExecStartPre = pkgs.writeShellScript "tuwunel-registration-token" ''
         set -eu

@@ -33,6 +33,10 @@ let
     MemoryDenyWriteExecute = true;
     CapabilityBoundingSet = "";
     SystemCallArchitectures = "native";
+    SystemCallFilter = [
+      "@system-service"
+      "~@privileged"
+    ];
     UMask = "0077";
     RestrictAddressFamilies = [
       "AF_UNIX"
@@ -224,6 +228,31 @@ in
         SplitMode = "none";
       };
     };
+  };
+
+  systemd.services.systemd-journal-remote.serviceConfig = {
+    CapabilityBoundingSet = "";
+    LockPersonality = true;
+    MemoryDenyWriteExecute = true;
+    NoNewPrivileges = true;
+    PrivateDevices = true;
+    ProtectClock = true;
+    ProtectControlGroups = true;
+    ProtectHome = true;
+    ProtectHostname = true;
+    ProtectKernelLogs = true;
+    ProtectKernelModules = true;
+    ProtectKernelTunables = true;
+    RestrictNamespaces = true;
+    RestrictRealtime = true;
+    RestrictSUIDSGID = true;
+    SystemCallArchitectures = "native";
+    SystemCallFilter = [
+      "@system-service"
+      "~@privileged"
+      "~@aio"
+      "~@keyring"
+    ];
   };
 
   systemd.sockets.systemd-journal-remote = {

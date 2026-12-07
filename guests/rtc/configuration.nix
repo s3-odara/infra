@@ -66,9 +66,15 @@ in
     };
   };
 
-  systemd.services.livekit.serviceConfig.LoadCredential = [
-    "turn-secret:${config.sops.secrets.turn_external_secret.path}"
-  ];
+  systemd.services.livekit.serviceConfig = {
+    CapabilityBoundingSet = "";
+    NoNewPrivileges = true;
+    ProtectProc = "invisible";
+    ProtectSystem = "strict";
+    LoadCredential = [
+      "turn-secret:${config.sops.secrets.turn_external_secret.path}"
+    ];
+  };
 
   security.acme = {
     acceptTerms = true;
