@@ -16,8 +16,18 @@ function field(line, name,    m) {
   return ""
 }
 
+function or_q(v) {
+  return v != "" ? v : "?"
+}
+
 function nix_exe(e, pat) {
   return e ~ ("^/nix/store/[^/]+-" pat)
+}
+
+function is_expected_avc(op, profile) {
+  # Unprivileged Incus container systemd units probe restricted mounts under
+  # their container AppArmor profile during startup and oneshot sandboxing.
+  return op == "mount" && profile ~ /^incus-.*_<\/var\/lib\/incus>$/
 }
 
 function is_expected(k, s, suc, u, au, e,    is_daemon, is_host_root_daemon) {
@@ -64,8 +74,12 @@ function is_expected(k, s, suc, u, au, e,    is_daemon, is_host_root_daemon) {
   return 0
 }
 
-function record(kind, s, c, e) {
-  counts[kind "\t" (s != "" ? s : "?") "\t" (c != "" ? c : "?") "\t" (e != "" ? e : "?")]++
+function record(kind, detail) {
+  counts[kind " " detail]++
+}
+
+function record_syscall(kind, s, c, e) {
+  record(kind, sprintf("syscall=%s comm=%s exe=%s", or_q(s), or_q(c), or_q(e)))
 }
 
 {
@@ -74,7 +88,18 @@ function record(kind, s, c, e) {
   }
 
   if ($0 ~ /^type=SECCOMP /) {
-    record("SECCOMP", field($0, "SYSCALL"), field($0, "comm"), field($0, "exe"))
+    record_syscall("SECCOMP", field($0, "SYSCALL"), field($0, "comm"), field($0, "exe"))
+    next
+  }
+
+  if ($0 ~ /^type=AVC /) {
+    if (field($0, "apparmor") == "DENIED") {
+      avc_op = field($0, "operation")
+      avc_profile = field($0, "profile")
+      if (!is_expected_avc(avc_op, avc_profile)) {
+        record("APPARMOR_DENIED", sprintf("op=%s comm=%s profile=%s", or_q(avc_op), or_q(field($0, "comm")), or_q(avc_profile)))
+      }
+    }
     next
   }
 
@@ -90,7 +115,7 @@ function record(kind, s, c, e) {
   sys = field($0, "SYSCALL")
   exe = field($0, "exe")
   if (!is_expected(key, sys, field($0, "success"), field($0, "uid"), field($0, "auid"), exe)) {
-    record(key, sys, field($0, "comm"), exe)
+    record_syscall(key, sys, field($0, "comm"), exe)
   }
 }
 
@@ -103,7 +128,6 @@ END {
       printf "... and %d more distinct event(s)\n", total - 20
       break
     }
-    split(entry, p, "\t")
-    printf "%dx %s syscall=%s comm=%s exe=%s\n", counts[entry], p[1], p[2], p[3], p[4]
+    printf "%dx %s\n", counts[entry], entry
   }
 }
