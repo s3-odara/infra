@@ -1,3 +1,4 @@
+{ hasSecrets }:
 { lib, ... }:
 
 let
@@ -7,17 +8,18 @@ let
   # Unprivileged Incus containers run under idmapped host UIDs >= 100000.
   incusGuest = "-F uid>=100000";
 
+  rule = filters: key: "-a always,exit -F arch=b64 ${filters} -k ${key}";
+
   syscall =
     syscalls: extra: key:
-    lib.concatStringsSep " " (
-      [ "-a always,exit -F arch=b64 -S ${syscalls}" ]
-      ++ lib.optional (extra != "") extra
-      ++ [ "-k ${key}" ]
-    );
+    rule (lib.concatStringsSep " " ([ "-S ${syscalls}" ] ++ lib.optional (extra != "") extra)) key;
 
   watch =
-    perms: key: paths:
-    map (path: "-w ${path} -p ${perms} -k ${key}") paths;
+    kind: perms: key: targets:
+    map (target: rule "-F ${kind}=${target} -F perm=${perms}" key) (lib.toList targets);
+
+  watchFile = watch "path";
+  watchDir = watch "dir";
 in
 {
   # Linux audit is global to the host kernel (not namespaced), so enabling it on
@@ -26,8 +28,9 @@ in
     enable = true;
     settings = {
       log_format = "ENRICHED";
+      # 20 MiB * 10 = 200 MiB (matches journald SystemMaxUse).
       max_log_file = 20;
-      num_logs = 5;
+      num_logs = 10;
       max_log_file_action = "ROTATE";
       flush = "INCREMENTAL_ASYNC";
       freq = 50;
@@ -40,13 +43,19 @@ in
     };
   };
 
+  # Ensure /boot and /run/wrappers/bin/doas exist before loading path watches.
+  systemd.services.audit-rules-nixos.after = [
+    "local-fs.target"
+    "suid-sgid-wrappers.service"
+  ];
+
   security.audit = {
     enable = true;
     backlogLimit = 8192;
     failureMode = "printk";
 
     # Host kernels disable IA32_EMULATION and X86_X32_ABI, so b64 rules suffice.
-    rules = [
+    rules = lib.flatten [
       # Drop high-volume non-security PAM/crypto noise first.
       "-a never,exclude -F msgtype=CRYPTO_KEY_USER"
       "-a never,exclude -F msgtype=CRED_REFR"
@@ -67,8 +76,8 @@ in
       (syscall "unshare,setns" incusGuest "namespace_change")
 
       # Privilege escalation (hosts use doas with sudo disabled).
-      "-w /run/wrappers/bin/doas -p x -k priv_esc"
-      "-w /etc/doas.conf -p wa -k priv_esc"
+      (watchFile "x" "priv_esc" "/run/wrappers/bin/doas")
+      (watchFile "wa" "priv_esc" "/etc/doas.conf")
       (syscall "setuid,setgid,setreuid,setregid,setresuid,setresgid" loggedIn "priv_esc")
       (syscall "chmod,fchmod,fchmodat,chown,fchown,fchownat,lchown" loggedIn "perm_mod")
 
@@ -83,11 +92,10 @@ in
       # Lateral movement: packet sniffing sockets (AF_PACKET = 17) and hostname changes.
       (syscall "socket" "-F a0=17" "packet_sniff")
       (syscall "sethostname,setdomainname" "" "network_mod")
-    ]
-    # Reconnaissance: permission-denied file probing by logged-in sessions
-    # and unprivileged Incus container processes.
-    ++
-      map
+
+      # Reconnaissance: permission-denied file probing by logged-in sessions
+      # and unprivileged Incus container processes.
+      (map
         (
           { exit, subject }:
           syscall "openat,openat2,creat,truncate,ftruncate" "-F exit=${exit} ${subject}" "access_denied"
@@ -104,25 +112,27 @@ in
             ];
           }
         )
-    # Host credential, secret, network, sysctl, and persistence targets.
-    ++ watch "rwa" "secrets_access" [ "/etc/nixos-secrets" ]
-    ++ watch "wa" "ssh_config" [ "/etc/ssh" ]
-    ++ watch "wa" "identity" [
-      "/etc/passwd"
-      "/etc/shadow"
-      "/etc/group"
-      "/etc/gshadow"
-    ]
-    ++ watch "wa" "pam_config" [ "/etc/pam.d" ]
-    ++ watch "wa" "network_mod" [
-      "/etc/hosts"
-      "/etc/systemd/network"
-    ]
-    ++ watch "wa" "sysctl_mod" [ "/etc/sysctl.d" ]
-    ++ watch "wa" "persistence" [
-      "/etc/systemd/system"
-      "/boot"
-    ]
-    ++ watch "wa" "audit_tamper" [ "/etc/audit" ];
+      )
+
+      # Host credential, secret, network, sysctl, and persistence targets.
+      (watchDir "rwa" "secrets_access" "/etc/nixos-secrets")
+      (lib.optional hasSecrets (watchFile "rwa" "secrets_access" "/var/lib/sops-nix/key.txt"))
+      (watchDir "wa" "ssh_config" "/etc/ssh")
+      (watchFile "wa" "identity" [
+        "/etc/passwd"
+        "/etc/shadow"
+        "/etc/group"
+        "/etc/gshadow"
+      ])
+      (watchDir "wa" "pam_config" "/etc/pam.d")
+      (watchFile "wa" "network_mod" "/etc/hosts")
+      (watchDir "wa" "network_mod" "/etc/systemd/network")
+      (watchDir "wa" "sysctl_mod" "/etc/sysctl.d")
+      (watchDir "wa" "persistence" [
+        "/etc/systemd/system"
+        "/boot"
+      ])
+      (watchDir "wa" "audit_tamper" "/etc/audit")
+    ];
   };
 }
