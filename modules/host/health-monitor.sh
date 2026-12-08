@@ -2,6 +2,7 @@
 set -euo pipefail
 
 project=user-1000
+window_minutes=17
 alerts=()
 
 container_states=$(incus list --project "$project" --format csv --columns ns)
@@ -10,14 +11,14 @@ while IFS=, read -r name status; do
   [[ $status == RUNNING ]] || alerts+=("container $name: $status")
 done <<<"$container_states"
 
-kernel_events=$(journalctl --dmesg --boot=all --since "17 minutes ago" --no-pager --quiet --output=short-iso)
+kernel_events=$(journalctl --dmesg --boot=all --since "${window_minutes} minutes ago" --no-pager --quiet --output=short-iso)
 kernel_alerts=$(
   grep -Ei \
     '(oom-kill:|(Out of memory|Memory cgroup out of memory): Killed process|Out of memory: .*panic_on_oom)|BTRFS(:| ) (error|critical) \(device |BTRFS.*(csum|checksum|corrupt)|(I/O|critical (medium|target)|timeout|protection|not ready) error, dev |Buffer I/O error on dev|INFO: task .* blocked for more than .* seconds|watchdog: BUG: soft lockup|Watchdog detected hard LOCKUP|rcu: INFO: rcu_.*(detected stalls|self-detected stall)|Kernel panic - not syncing' \
     <<<"$kernel_events" || true
 )
 if [[ -n $kernel_alerts ]]; then
-  alerts+=("kernel events from the last 17 minutes:" "$kernel_alerts")
+  alerts+=("kernel events from the last ${window_minutes} minutes:" "$kernel_alerts")
 fi
 
 failed_units=$(systemctl --failed --no-legend --plain --no-pager)
@@ -35,6 +36,23 @@ done < <(incus list --project "$project" --format csv --columns n)
 
 if ! chronyc -n waitsync 1 1 >/dev/null 2>&1; then
   alerts+=("chrony: not synchronized or remaining correction exceeds 1 second")
+fi
+
+audit_cutoff=$(($(date +%s) - window_minutes * 60))
+audit_logs=()
+if [[ -r /var/log/audit/audit.log.1 ]] && (($(stat -c %Y /var/log/audit/audit.log.1) >= audit_cutoff)); then
+  audit_logs+=(/var/log/audit/audit.log.1)
+fi
+if [[ -r /var/log/audit/audit.log ]]; then
+  audit_logs+=(/var/log/audit/audit.log)
+else
+  alerts+=("audit: /var/log/audit/audit.log is missing or unreadable")
+fi
+if ((${#audit_logs[@]})); then
+  audit_alerts=$(awk -v cutoff="$audit_cutoff" -f "$AUDIT_ALERTS_AWK" "${audit_logs[@]}")
+  if [[ -n $audit_alerts ]]; then
+    alerts+=("high-severity audit events from the last ${window_minutes} minutes:" "$audit_alerts")
+  fi
 fi
 
 ((${#alerts[@]})) || exit 0

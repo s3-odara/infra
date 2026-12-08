@@ -152,7 +152,9 @@ let
     name = "host-health-monitor";
     runtimeInputs = with pkgs; [
       chrony
+      coreutils
       curl
+      gawk
       gnugrep
       incus
       inetutils
@@ -508,10 +510,11 @@ in
   };
 
   systemd.services.host-health-monitor = lib.mkIf hasSecrets {
-    description = "Check Incus container states and kernel health events";
+    description = "Check Incus container states, kernel health, and audit events";
     after = [ "incus.service" ];
     requires = [ "incus.service" ];
     environment = monitorEnvironment // {
+      AUDIT_ALERTS_AWK = ./audit-alerts.awk;
       HOST_MONITOR_SECRET_FILE = secretFile;
     };
     serviceConfig = hostOneshotHardening // {
