@@ -79,7 +79,7 @@ done'
 capture() {
   local name=$1 seconds=$2
   shift 2
-  local started rc=0 free_kib used_kib limit_kib
+  local started rc=0 free_kib used_kib limit_kib detail=""
   started=$(date -u +%FT%TZ)
   mkdir -p -- "$work/$(dirname -- "$name")"
   free_kib=$(df -Pk "$work" | awk 'END { print $4 }')
@@ -110,7 +110,8 @@ capture() {
   } >>"$work/commands.tsv"
   if ((rc != 0)); then
     failures=$((failures + 1))
-    printf 'Incomplete: %s (exit %s)\n' "$name" "$rc" >&2
+    detail=$(awk 'NF { print; exit }' <"$work/$name.stderr")
+    printf 'Incomplete: %s (exit %s)%s\n' "$name" "$rc" "${detail:+: $detail}" >&2
   fi
 }
 capture_zstd() {
@@ -144,7 +145,7 @@ inventory() {
   capture "$label/unit-overrides.txt" 20 "$@" systemd-delta --no-pager
   capture "$label/system-paths.txt" 10 "$@" readlink -f /run/current-system /run/booted-system /nix/var/nix/profiles/system
   capture "$label/nixos-version.txt" 10 "$@" nixos-version --json
-  capture "$label/generations.txt" 20 "$@" nix-env -p /nix/var/nix/profiles/system --list-generations
+  capture "$label/generations.txt" 20 "$@" nixos-rebuild list-generations
 }
 journals() {
   local label=$1

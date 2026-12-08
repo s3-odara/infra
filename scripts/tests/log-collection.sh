@@ -43,9 +43,12 @@ tar -tvf "$temporary/root-link.tar" | awk 'NR == 1 { found=($1 ~ /^l/) } END { e
 work=$temporary/status
 mkdir -- "$work"
 failures=0
-capture failed.txt 5 bash -c 'echo fixture-failure >&2; exit 7'
+capture failed.txt 5 bash -c 'echo fixture-failure >&2; exit 7' 2>"$work/capture.stderr"
+grep -Fx 'Incomplete: failed.txt (exit 7): fixture-failure' "$work/capture.stderr" >/dev/null
 awk -F '\t' '$1 == "failed.txt" && $4 == 7 { found=1 } END { exit !found }' "$work/commands.tsv"
-[[ $failures == 1 ]]
+capture empty-fail.txt 5 bash -c 'exit 7' 2>"$work/empty.stderr"
+grep -Fx 'Incomplete: empty-fail.txt (exit 7)' "$work/empty.stderr" >/dev/null
+[[ $failures == 2 ]]
 (
   # shellcheck disable=SC2329 # Invoked by sourced collection functions.
   capture() {
