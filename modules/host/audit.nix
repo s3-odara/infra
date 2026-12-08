@@ -28,9 +28,9 @@ in
     enable = true;
     settings = {
       log_format = "ENRICHED";
-      # 20 MiB * 10 = 200 MiB (matches journald SystemMaxUse).
+      # 20 MiB * 40 = 800 MiB (~14 days uncompressed; ~100-150 MiB on Btrfs zstd).
       max_log_file = 20;
-      num_logs = 10;
+      num_logs = 40;
       max_log_file_action = "ROTATE";
       flush = "INCREMENTAL_ASYNC";
       freq = 50;

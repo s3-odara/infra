@@ -98,7 +98,9 @@ if [[ -s $violations_file ]]; then
   topic=$(SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt sops decrypt \
     --extract '["ntfy_topic"]' "$CT_MONITOR_SECRET_FILE")
   encoded_topic=$(jq -rn --arg topic "$topic" '$topic | @uri')
-  http_status=$(curl --silent --show-error --output /dev/null --max-time 15 \
+  http_status=$(curl --silent --show-error --output /dev/null \
+    --connect-timeout 5 --max-time 15 \
+    --retry 3 --retry-delay 5 --retry-max-time 60 --retry-all-errors \
     --write-out '%{http_code}' \
     --header "Title: Certificate Transparency warning: $(hostname --short)" \
     --header 'Priority: 5' \
