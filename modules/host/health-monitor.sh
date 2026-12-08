@@ -26,6 +26,17 @@ if [[ -n $failed_units ]]; then
   alerts+=("failed systemd units:" "$failed_units")
 fi
 
+# systemctl --failed cannot report this unit's previous failure while it is
+# actively running, so check its recent journal entries explicitly.
+self_failures=$(
+  journalctl --unit=host-health-monitor.service --since "${window_minutes} minutes ago" \
+    --no-pager --quiet --output=short-iso |
+    grep -F 'host-health-monitor.service: Failed with result' || true
+)
+if [[ -n $self_failures ]]; then
+  alerts+=("host-health-monitor failures from the last ${window_minutes} minutes:" "$self_failures")
+fi
+
 while IFS= read -r guest; do
   [[ -n $guest ]] || continue
   if ! incus exec --project "$project" "$guest" -- \
