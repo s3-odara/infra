@@ -75,11 +75,17 @@ executable_links='for path in /proc/[0-9]*/exe; do
   printf "%s -> %s\n" "$path" "$target"
 done'
 
+# shellcheck disable=SC2016 # Executed later inside the inspected node.
+optional_command='if command -v "$1" >/dev/null; then
+  exec "$@"
+fi
+printf "# %s not found\n" "$1"'
+
 # Each command has bounded time/space and records its output and exit status.
 capture() {
   local name=$1 seconds=$2
   shift 2
-  local started rc=0 free_kib used_kib limit_kib
+  local started rc=0 free_kib used_kib limit_kib detail=""
   started=$(date -u +%FT%TZ)
   mkdir -p -- "$work/$(dirname -- "$name")"
   free_kib=$(df -Pk "$work" | awk 'END { print $4 }')
@@ -110,7 +116,8 @@ capture() {
   } >>"$work/commands.tsv"
   if ((rc != 0)); then
     failures=$((failures + 1))
-    printf 'Incomplete: %s (exit %s)\n' "$name" "$rc" >&2
+    detail=$(awk 'NF { print; exit }' <"$work/$name.stderr")
+    printf 'Incomplete: %s (exit %s)%s\n' "$name" "$rc" "${detail:+: $detail}" >&2
   fi
 }
 capture_zstd() {
@@ -128,7 +135,7 @@ volatile() {
   local label=$1
   shift
   capture "$label/identity.txt" 10 "$@" bash -c 'date -u --iso-8601=seconds; hostname; id; uname -a; uptime'
-  capture "$label/processes.txt" 20 "$@" ps -eo pid,ppid,user,lstart,comm --forest
+  capture "$label/processes.txt" 20 "$@" ps -eww -o pid,ppid,user,lstart,args --forest
   capture "$label/listeners.txt" 20 "$@" ss -lntup
   capture "$label/connections.txt" 20 "$@" ss -tunap
   capture "$label/executables.txt" 20 "$@" bash -c "$executable_links"
@@ -139,12 +146,16 @@ inventory() {
   capture "$label/users.txt" 10 "$@" getent passwd
   capture "$label/groups.txt" 10 "$@" getent group
   capture "$label/services.txt" 20 "$@" systemctl list-units --type=service --all --no-pager
+  capture "$label/failed-units.txt" 20 "$@" systemctl --failed --no-pager
   capture "$label/unit-files.txt" 20 "$@" systemctl list-unit-files --no-pager
   capture "$label/timers.txt" 20 "$@" systemctl list-timers --all --no-pager
   capture "$label/unit-overrides.txt" 20 "$@" systemd-delta --no-pager
   capture "$label/system-paths.txt" 10 "$@" readlink -f /run/current-system /run/booted-system /nix/var/nix/profiles/system
   capture "$label/nixos-version.txt" 10 "$@" nixos-version --json
-  capture "$label/generations.txt" 20 "$@" nix-env -p /nix/var/nix/profiles/system --list-generations
+  capture "$label/generations.txt" 20 "$@" nixos-rebuild list-generations
+  capture "$label/disk-space.txt" 10 "$@" df -h
+  capture "$label/addresses.txt" 10 "$@" ip -details address
+  capture "$label/routes.txt" 10 "$@" ip route show table all
 }
 journals() {
   local label=$1
@@ -158,14 +169,15 @@ journals() {
 }
 
 collect_user() {
-  local project guest label
+  local project guest state label
+  local guest_exec
   capture host/identity.txt 10 bash -c 'date -u --iso-8601=seconds; hostname; id; uname -a; uptime'
   capture host/sessions.txt 10 loginctl list-sessions --no-pager
   capture host/who.txt 10 who
   capture host/mounts.txt 10 findmnt
-  capture host/disk-space.txt 10 df -h
-  capture host/addresses.txt 10 ip -details address
-  capture host/routes.txt 10 ip route show table all
+  capture host/memory.txt 10 free -h
+  capture host/zram.txt 10 zramctl
+  capture host/cmdline.txt 10 cat /proc/cmdline
   inventory host
   capture incus/projects.csv 20 incus project list --format csv --columns n
   while IFS= read -r project; do
@@ -173,16 +185,24 @@ collect_user() {
     [[ -n $project ]] || continue
     valid_name "$project" || continue
     capture "incus/projects/$project/instances.json" 30 incus list --project "$project" --format json
-    capture "incus/projects/$project/containers.csv" 30 incus list type=container --project "$project" --format csv --columns n
-    while IFS= read -r guest; do
+    capture "incus/projects/$project/containers.csv" 30 incus list type=container --project "$project" --format csv --columns ns
+    while IFS=, read -r guest state; do
       [[ -n $guest ]] || continue
       valid_name "$guest" || continue
+      if [[ $state != RUNNING ]]; then
+        [[ -f $work/skipped-guests.tsv ]] || printf 'guest\tstate\n' >"$work/skipped-guests.tsv"
+        printf '%s/%s\t%s\n' "$project" "$guest" "${state:-UNKNOWN}" >>"$work/skipped-guests.tsv"
+        continue
+      fi
       label=guests/$project/$guest
+      guest_exec=(incus exec -T --project "$project" "$guest" --)
       # The caller uses its existing Incus rights; guest commands run as guest root.
-      volatile "$label" incus exec -T --project "$project" "$guest" --
-      journals "$label" incus exec -T --project "$project" "$guest" --
-      inventory "$label" incus exec -T --project "$project" "$guest" --
-      capture "$label/persistence-metadata.txt" 30 incus exec -T --project "$project" "$guest" -- bash -c "$persistence_metadata"
+      volatile "$label" "${guest_exec[@]}"
+      journals "$label" "${guest_exec[@]}"
+      inventory "$label" "${guest_exec[@]}"
+      capture "$label/nftables.txt" 20 "${guest_exec[@]}" bash -c "$optional_command" bash nft -a list ruleset
+      capture "$label/wireguard.txt" 10 "${guest_exec[@]}" bash -c "$optional_command" bash wg show
+      capture "$label/persistence-metadata.txt" 30 "${guest_exec[@]}" bash -c "$persistence_metadata"
     done <"$work/incus/projects/$project/containers.csv"
   done <"$work/incus/projects.csv"
 }
@@ -205,6 +225,10 @@ collect_root() {
       if [[ -f $key ]]; then printf "%s\n" "$key"; ssh-keygen -lf "$key"; fi
     done <<<"$accounts"'
   capture host/nftables.txt 30 nft -a list ruleset
+  capture host/btrfs-usage.txt 20 btrfs filesystem usage /
+  capture host/chrony-tracking.txt 10 chronyc tracking
+  capture host/chrony-authdata.txt 10 chronyc authdata
+  capture host/sysctl.txt 20 sysctl -a -e
   capture host/persistence-metadata.txt 30 bash -c "$persistence_metadata"
   capture incus/all-instances.json 30 incus list --all-projects --format json
   capture incus/server.yaml 20 incus config show
@@ -272,6 +296,11 @@ collect_phase() {
   tar -C "$work" -cf - .
 }
 
+# shellcheck disable=SC2329 # Invoked directly and by the EXIT trap.
+clear_doas() {
+  doas -L >/dev/null 2>&1 || true
+}
+
 # Keep the parent unprivileged; only the root phase needs doas.
 collect_all() {
   (($# <= 1)) || {
@@ -279,7 +308,6 @@ collect_all() {
     return 2
   }
   ((EUID != 0)) || fail 'Run without doas; only the root phase uses it.'
-  command -v zstd >/dev/null || fail 'zstd is required (nothing will be installed).'
   local collector result phase status failed=0
   local files=(collection.txt) command_line
   unset TAR_OPTIONS
@@ -297,9 +325,10 @@ collect_all() {
   fi
   printf 'Result directory: %s\n' "$result"
   printf 'started_utc=%s\n' "$(date -u +%FT%TZ)" >"$result/collection.txt"
-  for phase in user root; do
+  for phase in root user; do
     if [[ $phase == root ]]; then
       printf 'Authorize doas for host-privileged collection only.\n' >&2
+      trap clear_doas EXIT
       command_line=(doas bash "$collector" --root)
     else
       command_line=(bash "$collector" --user)
@@ -312,6 +341,11 @@ collect_all() {
       status=$?
       files+=("$phase.tar.partial")
     fi
+    if [[ $phase == root ]]; then
+      # Drop any doas persist timestamp before running the unprivileged phase.
+      clear_doas
+      trap - EXIT
+    fi
     printf '%s_phase_exit=%s\n' "$phase" "$status" >>"$result/collection.txt"
     if ((status != 0)); then
       failed=$((failed + 1))
@@ -321,6 +355,9 @@ collect_all() {
   printf 'finished_utc=%s\nfailed_phases=%s\n' "$(date -u +%FT%TZ)" "$failed" >>"$result/collection.txt"
   tar -C "$result" -cf "$result/collection.tar.partial" "${files[@]}"
   mv -- "$result/collection.tar.partial" "$result/collection.tar"
+  for phase in root user; do
+    rm -f -- "$result/$phase.tar" "$result/$phase.tar.partial"
+  done
   printf 'Archive ready: %s/collection.tar\n' "$result"
   printf 'Inspect phase metadata for incomplete acquisition.\n'
   return "$((failed != 0))"
