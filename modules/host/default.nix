@@ -175,6 +175,7 @@ in
 {
   imports = [
     ../cachix.nix
+    ./audit.nix
     ./unbound.nix
   ];
 
@@ -480,6 +481,12 @@ in
       AccuracySec = "1s";
     };
   };
+
+  security.audit.rules = lib.mkIf hasSecrets (
+    lib.mkAfter [
+      "-w /var/lib/sops-nix/key.txt -p rwa -k secrets_access"
+    ]
+  );
 
   systemd.services.host-storage-monitor = lib.mkIf hasSecrets {
     description = "Check host and Incus container storage usage";
