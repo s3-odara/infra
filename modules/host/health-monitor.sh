@@ -61,7 +61,9 @@ topic=$(SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt sops decrypt \
   --extract '["ntfy_topic"]' "$HOST_MONITOR_SECRET_FILE")
 printf -v message '%s\n' "${alerts[@]}"
 
-curl --silent --show-error --fail --output /dev/null --max-time 15 \
+curl --silent --show-error --fail --output /dev/null \
+  --connect-timeout 5 --max-time 15 \
+  --retry 3 --retry-delay 5 --retry-max-time 60 --retry-all-errors \
   --header "Title: Host health warning: $(hostname --short)" \
   --header "Priority: 5" \
   --header "Tags: warning" \
