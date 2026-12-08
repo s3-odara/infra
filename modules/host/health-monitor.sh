@@ -61,6 +61,14 @@ if [[ -n $ssh_logins ]]; then
   alerts+=("SSH logins from the last ${window_minutes} minutes:" "$ssh_logins")
 fi
 
+auditd_warnings=$(
+  recent_journal --unit=auditd.service |
+    grep -Ei 'suspending logging|disk is full|low on disk space|no space left|error writing' || true
+)
+if [[ -n $auditd_warnings ]]; then
+  alerts+=("auditd warnings from the last ${window_minutes} minutes:" "$auditd_warnings")
+fi
+
 while IFS= read -r guest; do
   [[ -n $guest ]] || continue
   if ! incus exec --project "$project" "$guest" -- \
