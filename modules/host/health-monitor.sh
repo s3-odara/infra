@@ -4,10 +4,17 @@ set -euo pipefail
 project=user-1000
 window_minutes=17
 alerts=()
+systemctl_failed_args=(--failed --no-legend --plain --no-pager)
 
 recent_journal() {
   journalctl "$@" --since "${window_minutes} minutes ago" \
     --no-pager --quiet --output=short-iso
+}
+
+incus_exec() {
+  local guest=$1
+  shift
+  incus exec --project "$project" "$guest" -- "$@"
 }
 
 decrypt_secret() {
@@ -23,9 +30,22 @@ curl_retry() {
 }
 
 container_states=$(incus list --project "$project" --format csv --columns ns)
-while IFS=, read -r name status; do
-  [[ -n $name ]] || continue
-  [[ $status == RUNNING ]] || alerts+=("container $name: $status")
+while IFS=, read -r guest status; do
+  [[ -n $guest ]] || continue
+  if [[ $status != RUNNING ]]; then
+    alerts+=("container $guest: $status")
+    continue
+  fi
+  if ! incus_exec "$guest" systemctl is-active --quiet systemd-journal-upload.service; then
+    alerts+=("guest journal uploader $guest: not active")
+  fi
+  if guest_failed=$(incus_exec "$guest" systemctl "${systemctl_failed_args[@]}"); then
+    if [[ -n $guest_failed ]]; then
+      alerts+=("guest failed systemd units ($guest):" "$guest_failed")
+    fi
+  else
+    alerts+=("guest $guest: failed to query systemd failed units")
+  fi
 done <<<"$container_states"
 
 kernel_events=$(recent_journal --dmesg --boot=all)
@@ -38,7 +58,7 @@ if [[ -n $kernel_alerts ]]; then
   alerts+=("kernel events from the last ${window_minutes} minutes:" "$kernel_alerts")
 fi
 
-failed_units=$(systemctl --failed --no-legend --plain --no-pager)
+failed_units=$(systemctl "${systemctl_failed_args[@]}")
 if [[ -n $failed_units ]]; then
   alerts+=("failed systemd units:" "$failed_units")
 fi
@@ -61,13 +81,13 @@ if [[ -n $ssh_logins ]]; then
   alerts+=("SSH logins from the last ${window_minutes} minutes:" "$ssh_logins")
 fi
 
-while IFS= read -r guest; do
-  [[ -n $guest ]] || continue
-  if ! incus exec --project "$project" "$guest" -- \
-    systemctl is-active --quiet systemd-journal-upload.service; then
-    alerts+=("guest journal uploader $guest: not active")
-  fi
-done < <(incus list --project "$project" --format csv --columns n)
+auditd_warnings=$(
+  recent_journal --unit=auditd.service |
+    grep -Ei 'suspending logging|disk is full|low on disk space|no space left|error writing' || true
+)
+if [[ -n $auditd_warnings ]]; then
+  alerts+=("auditd warnings from the last ${window_minutes} minutes:" "$auditd_warnings")
+fi
 
 if ! chronyc -n waitsync 1 1 >/dev/null 2>&1; then
   alerts+=("chrony: not synchronized or remaining correction exceeds 1 second")
@@ -75,9 +95,15 @@ fi
 
 audit_cutoff=$(($(date +%s) - window_minutes * 60))
 audit_logs=()
-if [[ -r /var/log/audit/audit.log.1 ]] && (($(stat -c %Y /var/log/audit/audit.log.1) >= audit_cutoff)); then
-  audit_logs+=(/var/log/audit/audit.log.1)
-fi
+shopt -s nullglob
+for rotated in /var/log/audit/audit.log.[0-9]*; do
+  [[ -r $rotated ]] || continue
+  mtime=$(stat -c %Y "$rotated" 2>/dev/null) || continue
+  if ((mtime >= audit_cutoff)); then
+    audit_logs+=("$rotated")
+  fi
+done
+shopt -u nullglob
 if [[ -r /var/log/audit/audit.log ]]; then
   audit_logs+=(/var/log/audit/audit.log)
 else

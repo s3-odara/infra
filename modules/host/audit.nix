@@ -50,7 +50,9 @@ in
   ];
 
   security.audit = {
-    enable = true;
+    # Lock audit rules (-e 2) after boot so even root cannot disable or flush
+    # them without rebooting.
+    enable = "lock";
     backlogLimit = 8192;
     failureMode = "printk";
 
@@ -85,8 +87,11 @@ in
       # across the host and every Incus container with arguments.
       (syscall "execve" "" "exec")
 
-      # Defense evasion: clock tampering and file deletion from logged-in sessions.
-      (syscall "adjtimex,settimeofday,clock_settime" loggedIn "time_change")
+      # Defense evasion: clock tampering (settimeofday/clock_settime globally;
+      # adjtimex only for logged-in sessions to avoid chronyd adjustments) and
+      # file deletion from logged-in sessions.
+      (syscall "settimeofday,clock_settime" "" "time_change")
+      (syscall "adjtimex" loggedIn "time_change")
       (syscall "unlink,unlinkat,rename,renameat,renameat2" loggedIn "delete")
 
       # Lateral movement: packet sniffing sockets (AF_PACKET = 17) and hostname changes.
