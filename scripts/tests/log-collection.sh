@@ -57,7 +57,7 @@ grep -Fx 'Incomplete: empty-fail.txt (exit 7)' "$work/empty.stderr" >/dev/null
     : >"$output"
     case "$1" in
     incus/projects.csv) printf 'tenant-extra (current)\n' >"$output" ;;
-    */containers.csv) printf 'worker-new\n' >"$output" ;;
+    */containers.csv) printf 'worker-new,RUNNING\nworker-stopped,STOPPED\n' >"$output" ;;
     */networks.csv) printf 'bridge-extra,YES\nphysical0,NO\n' >"$output" ;;
     esac
   }
@@ -67,9 +67,48 @@ grep -Fx 'Incomplete: empty-fail.txt (exit 7)' "$work/empty.stderr" >/dev/null
   collect_user
   collect_root
   [[ -f $work/guests/tenant-extra/worker-new/journal.export.zst ]]
+  [[ ! -e $work/guests/tenant-extra/worker-stopped ]]
+  [[ $(cat "$work/skipped-guests.tsv") == $'guest\tstate\ntenant-extra/worker-stopped\tSTOPPED' ]]
   [[ -f $work/incus/projects/tenant-extra/bridge-extra-forwards.yaml ]]
   [[ ! -e $work/incus/projects/tenant-extra/physical0-forwards.yaml ]]
 )
+
+(
+  # Verify root runs first and clears doas persist state before the user phase,
+  # even when the root phase fails, and drops intermediate phase tars.
+  events=$temporary/phase-order
+  # shellcheck disable=SC2329 # Invoked by collect_all.
+  doas() {
+    if [[ ${1:-} == -L ]]; then
+      printf 'doas-clear\n' >>"$events"
+    else
+      printf 'doas:%s\n' "${!#}" >>"$events"
+      printf 'root-tar'
+      return "${root_rc:-0}"
+    fi
+  }
+  # shellcheck disable=SC2329 # Invoked by collect_all.
+  bash() {
+    printf 'bash:%s\n' "${!#}" >>"$events"
+    printf 'user-tar'
+  }
+  root_rc=0
+  collect_all "$temporary/phase-result-ok" >/dev/null 2>&1
+  [[ $(cat "$events") == $'doas:--root\ndoas-clear\nbash:--user' ]]
+  [[ -f $temporary/phase-result-ok/collection.tar ]]
+  [[ ! -e $temporary/phase-result-ok/root.tar && ! -e $temporary/phase-result-ok/user.tar ]]
+
+  : >"$events"
+  root_rc=7
+  status=0
+  collect_all "$temporary/phase-result-fail" >/dev/null 2>&1 || status=$?
+  [[ $status == 1 ]]
+  [[ $(cat "$events") == $'doas:--root\ndoas-clear\nbash:--user' ]]
+  [[ ! -e $temporary/phase-result-fail/root.tar.partial && ! -e $temporary/phase-result-fail/user.tar ]]
+)
+
+[[ $(bash -c "$optional_command" bash printf '%s:%s\n' ok arg) == 'ok:arg' ]]
+[[ $(bash -c "$optional_command" bash nonexistent-command-for-test --flag) == '# nonexistent-command-for-test not found' ]]
 
 printf 'fixture only\n' >"$temporary/collection.txt"
 tar -C "$temporary" -cf "$temporary/collection.tar" collection.txt
@@ -91,7 +130,13 @@ ssh() {
   *'mktemp -d'*) printf '/srv/operator/log-collection.TEST\n' ;;
   'umask 077; tar '*) tar -tf - >/dev/null ;;
   'bash '*'/collect-logs-remote.sh '*)
-    [[ $LOG_TEST_CASE != collect-fail ]] || return 7
+    case "$LOG_TEST_CASE" in
+    collect-fail | collect-fail-no-archive) return 7 ;;
+    interrupted) return 130 ;;
+    esac
+    ;;
+  "rm -rf -- '/srv/operator/log-collection.TEST'")
+    printf 'remote-cleaned\n' >>"$LOG_TEST_EVENTS"
     ;;
   *) return 99 ;;
   esac
@@ -104,13 +149,14 @@ scp() {
     printf partial >"$destination"
     return 7
     ;;
+  collect-fail-no-archive) return 1 ;;
   *) cp -- "$LOG_TEST_ARCHIVE" "$destination" ;;
   esac
 }
 export -f record_socket ssh scp
 
 # One normal case and the failures that must not be reported as complete.
-for scenario in success collect-fail transfer-fail; do
+for scenario in success collect-fail collect-fail-no-archive transfer-fail interrupted; do
   export LOG_TEST_CASE=$scenario
   : >"$LOG_TEST_EVENTS"
   status=0
@@ -118,16 +164,30 @@ for scenario in success collect-fail transfer-fail; do
     >"$temporary/$scenario.txt" 2>&1 || status=$?
   case "$scenario" in
   success) [[ $status == 0 ]] ;;
-  collect-fail | transfer-fail) [[ $status == 7 ]] ;;
+  collect-fail | collect-fail-no-archive | transfer-fail) [[ $status == 7 ]] ;;
+  interrupted) [[ $status == 130 ]] ;;
   esac
   [[ $(tail -n 1 "$LOG_TEST_EVENTS") == closed ]]
   [[ $(grep '^ControlPath=' "$LOG_TEST_EVENTS" | sort -u | wc -l) == 1 ]]
-  if [[ $scenario != transfer-fail ]]; then
+  case "$scenario" in
+  success | collect-fail)
     [[ $(find "$temporary/$scenario" -name collection.tar | wc -l) == 1 ]]
     [[ $(find "$temporary/$scenario" -name receipt.txt | wc -l) == 1 ]]
-  else
+    grep -Fx remote-cleaned "$LOG_TEST_EVENTS" >/dev/null
+    ;;
+  transfer-fail)
     [[ $(find "$temporary/$scenario" -name '*.partial' | wc -l) == 1 ]]
     [[ $(find "$temporary/$scenario" -name receipt.txt | wc -l) == 0 ]]
-  fi
+    ! grep -Fx remote-cleaned "$LOG_TEST_EVENTS" >/dev/null
+    ;;
+  collect-fail-no-archive)
+    [[ $(find "$temporary/$scenario" -mindepth 1 | wc -l) == 0 ]]
+    ! grep -Fx remote-cleaned "$LOG_TEST_EVENTS" >/dev/null
+    ;;
+  interrupted)
+    [[ ! -e $temporary/$scenario ]]
+    grep -Fx remote-cleaned "$LOG_TEST_EVENTS" >/dev/null
+    ;;
+  esac
 done
 printf 'log collection fixture tests passed\n'
