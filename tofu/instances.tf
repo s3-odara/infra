@@ -27,6 +27,7 @@ resource "incus_instance" "guest" {
     "security.idmap.isolated" = "true"
     "limits.cpu.allowance"    = each.value.cpu_allowance
     "limits.memory"           = each.value.memory
+    "limits.processes"        = "1024"
   }
 
   device {

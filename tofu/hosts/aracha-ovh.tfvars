@@ -5,8 +5,8 @@ guests = {
   knot = {
     image         = "images:nixos/unstable"
     ipv4          = "10.77.3.11"
-    cpu_allowance = "100ms/100ms"
-    memory        = "4GiB"
+    cpu_allowance = "50%"
+    memory        = "1GiB"
     disk_size     = "5GiB"
 
     public_ports = [
@@ -30,8 +30,8 @@ guests = {
   prosody = {
     image         = "images:nixos/unstable"
     ipv4          = "10.77.3.10"
-    cpu_allowance = "100ms/100ms"
-    memory        = "4GiB"
+    cpu_allowance = "50%"
+    memory        = "2GiB"
     disk_size     = "10GiB"
 
     public_ports = [
@@ -74,8 +74,8 @@ guests = {
   nginx = {
     image         = "images:nixos/unstable"
     ipv4          = "10.77.3.13"
-    cpu_allowance = "100ms/100ms"
-    memory        = "2GiB"
+    cpu_allowance = "50%"
+    memory        = "1536MiB"
     disk_size     = "5GiB"
 
     public_ports = [
@@ -101,8 +101,8 @@ guests = {
   tuwunel = {
     image         = "images:nixos/unstable"
     ipv4          = "10.77.3.14"
-    cpu_allowance = "100ms/100ms"
-    memory        = "4GiB"
+    cpu_allowance = "50%"
+    memory        = "2560MiB"
     disk_size     = "20GiB"
 
     public_ports = []
@@ -130,7 +130,7 @@ guests = {
   sygnal = {
     image         = "images:nixos/unstable"
     ipv4          = "10.77.3.16"
-    cpu_allowance = "50ms/100ms"
+    cpu_allowance = "25%"
     memory        = "1GiB"
     disk_size     = "5GiB"
 
@@ -154,7 +154,7 @@ guests = {
   radicale = {
     image         = "images:nixos/unstable"
     ipv4          = "10.77.3.18"
-    cpu_allowance = "100ms/100ms"
+    cpu_allowance = "25%"
     memory        = "1GiB"
     disk_size     = "5GiB"
 
@@ -175,9 +175,9 @@ guests = {
   rtc = {
     image         = "images:nixos/unstable"
     ipv4          = "10.77.3.15"
-    cpu_allowance = "400ms/100ms"
-    memory        = "4GiB"
-    disk_size     = "10GiB"
+    cpu_allowance = "100%"
+    memory        = "2560MiB"
+    disk_size     = "5GiB"
 
     public_ports = [
       {
@@ -234,8 +234,8 @@ guests = {
   wireguard = {
     image         = "images:nixos/unstable"
     ipv4          = "10.77.3.12"
-    cpu_allowance = "100ms/100ms"
-    memory        = "2GiB"
+    cpu_allowance = "50%"
+    memory        = "1GiB"
     disk_size     = "5GiB"
 
     public_ports = [
