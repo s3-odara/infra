@@ -64,10 +64,3 @@ creation_rules:
           - *admin_pgp
         age:
           - age1vfjhcnlduksyqxjzj5g8ekn7gjy0etlqllgjn7qplxhvkfj2lusq4aejum
-
-  - path_regex: ^secrets/guests/aracha-ovh/wireguard/secrets\.sops\.yaml$
-    key_groups:
-      - pgp:
-          - *admin_pgp
-        age:
-          - age1lv7mzet28vhehe2jl9fsplm2lmaawm04uxdcpzvjyp764dfxs3msf0vqc8

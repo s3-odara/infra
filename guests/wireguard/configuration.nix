@@ -2,6 +2,7 @@
   config,
   configurationName,
   lib,
+  pkgs,
   ...
 }:
 
@@ -9,7 +10,17 @@ let
   nonPublicIPv4 = import ../../modules/guest/non-public-ipv4.nix;
 in
 {
-  boot.kernel.sysctl."net.ipv4.ip_forward" = 1;
+  boot.kernel.sysctl = {
+    "net.ipv4.ip_forward" = 1;
+    "net.ipv4.conf.all.rp_filter" = 1;
+    "net.ipv4.conf.default.rp_filter" = 1;
+    "net.ipv4.conf.all.accept_redirects" = 0;
+    "net.ipv4.conf.default.accept_redirects" = 0;
+    "net.ipv4.conf.all.send_redirects" = 0;
+    "net.ipv4.conf.default.send_redirects" = 0;
+    "net.ipv4.conf.all.accept_source_route" = 0;
+    "net.ipv4.conf.default.accept_source_route" = 0;
+  };
 
   networking.hostName = configurationName;
   networking.useDHCP = true;
@@ -27,17 +38,21 @@ in
         }
 
         chain input {
-          type filter hook input priority filter; policy accept;
+          type filter hook input priority filter; policy drop;
+          iifname "lo" accept
           # Peers use this guest only as an Internet exit, not as a LAN host
           # or DNS resolver. The encrypted WireGuard UDP listener is on eth0.
           iifname "wg0" counter drop
+          ct state { established, related } accept
+          iifname "eth0" ip saddr 10.77.3.1 udp sport 67 udp dport 68 accept
+          iifname "eth0" udp dport 443 accept
+          counter drop
         }
 
         chain forward {
           type filter hook forward priority filter; policy drop;
-          # This guest configuration is shared by mecha-vultr and tencha-conoha.
-          # Allow only DNS on their bridge gateways before blocking private IPs.
-          iifname "wg0" oifname "eth0" ip daddr { 10.77.1.1, 10.77.2.1 } meta l4proto { tcp, udp } th dport 53 ct state { new, established } counter accept
+          # Allow only DNS on the aracha-ovh bridge gateway before blocking private IPs.
+          iifname "wg0" oifname "eth0" ip daddr 10.77.3.1 meta l4proto { tcp, udp } th dport 53 ct state { new, established } counter accept
           iifname "wg0" ip daddr @non_public_ipv4 counter drop
           iifname "wg0" oifname "eth0" meta nfproto ipv4 ct state { new, established, related } counter accept
           iifname "eth0" oifname "wg0" ct state { established, related } ct direction reply counter accept
@@ -55,34 +70,63 @@ in
   systemd.services.wg-quick-wg0 = {
     bindsTo = [ "nftables.service" ];
     after = [ "nftables.service" ];
-    serviceConfig.RestrictNamespaces = true;
-  };
-
-  sops.secrets = {
-    wg0_private_key.restartUnits = [ "wg-quick-wg0.service" ];
-    peer_10_0_0_2_psk.restartUnits = [ "wg-quick-wg0.service" ];
-    peer_10_0_0_3_psk.restartUnits = [ "wg-quick-wg0.service" ];
+    serviceConfig = {
+      CapabilityBoundingSet = [
+        "CAP_NET_ADMIN"
+        "CAP_NET_BIND_SERVICE"
+      ];
+      LockPersonality = true;
+      MemoryDenyWriteExecute = true;
+      NoNewPrivileges = true;
+      PrivateDevices = true;
+      PrivateTmp = true;
+      ProtectClock = true;
+      ProtectControlGroups = true;
+      ProtectHome = true;
+      ProtectHostname = true;
+      ProtectKernelLogs = true;
+      ProtectKernelModules = true;
+      ProtectKernelTunables = true;
+      ProtectSystem = "strict";
+      RestrictAddressFamilies = [
+        "AF_INET"
+        "AF_NETLINK"
+        "AF_UNIX"
+      ];
+      RestrictNamespaces = true;
+      RestrictRealtime = true;
+      RestrictSUIDSGID = true;
+      StateDirectory = "wireguard";
+      StateDirectoryMode = "0700";
+      SystemCallArchitectures = "native";
+      UMask = "0077";
+    };
+    preStart = lib.mkBefore (
+      lib.concatMapStrings (
+        peer:
+        lib.optionalString (peer.presharedKeyFile != null) ''
+          psk=${lib.escapeShellArg peer.presharedKeyFile}
+          if [ ! -s "$psk" ]; then
+            ${pkgs.coreutils}/bin/install -d -m 0700 ${lib.escapeShellArg (builtins.dirOf peer.presharedKeyFile)}
+            tmp=$(umask 077 && ${pkgs.coreutils}/bin/mktemp "$psk.XXXXXX")
+            if ! ${pkgs.wireguard-tools}/bin/wg genpsk > "$tmp"; then
+              ${pkgs.coreutils}/bin/rm -f "$tmp"
+              exit 1
+            fi
+            ${pkgs.coreutils}/bin/mv -f "$tmp" "$psk"
+          fi
+        ''
+      ) config.networking.wg-quick.interfaces.wg0.peers
+    );
   };
 
   networking.wg-quick.interfaces.wg0 = {
     mtu = 1420;
     listenPort = 443;
-    privateKeyFile = config.sops.secrets.wg0_private_key.path;
+    privateKeyFile = "/var/lib/wireguard/private.key";
+    generatePrivateKeyFile = true;
 
-    peers = [
-      {
-        publicKey = "tG03yW2hbB7vxQMdbS8RTBwKr4O5trXYyFvOFAnTNGo=";
-        presharedKeyFile = config.sops.secrets.peer_10_0_0_2_psk.path;
-        allowedIPs = [ "10.0.0.2/32" ];
-        endpoint = "125.14.64.70:59706";
-      }
-      {
-        publicKey = "Hm+KOv+BNllpMsYghno5wWIDYpEuWdaOHcXWntcSMGM=";
-        presharedKeyFile = config.sops.secrets.peer_10_0_0_3_psk.path;
-        allowedIPs = [ "10.0.0.3/32" ];
-        endpoint = "125.14.64.115:40304";
-      }
-    ];
+    peers = [ ];
   };
 
   system.stateVersion = "26.05";

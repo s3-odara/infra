@@ -13,10 +13,14 @@ run "plan" {
   }
 
   assert {
-    condition = contains([
-      for rule in incus_network_acl.guest["knot"].egress : rule.destination
-    ], "${cidrhost(var.network_ipv4, 2)}-${cidrhost(var.network_ipv4, -1)}")
-    error_message = "Knot must not initiate connections to other bridge guests."
+    condition = alltrue([
+      for name in ["knot", "radicale", "wireguard"] :
+      !contains(keys(var.guests), name) || contains([
+        for rule in incus_network_acl.guest[name].egress :
+        rule.destination if rule.action == "drop"
+      ], "${cidrhost(var.network_ipv4, 2)}-${cidrhost(var.network_ipv4, -1)}")
+    ])
+    error_message = "Isolated guests must not initiate connections to other bridge guests."
   }
 
   assert {
@@ -37,7 +41,6 @@ run "plan" {
 
   assert {
     condition = !contains(keys(var.guests), "radicale") || try(
-      contains(var.guests.radicale.denied_egress, "${cidrhost(var.network_ipv4, 2)}-${cidrhost(var.network_ipv4, -1)}") &&
       var.guests.radicale.ipv4 == cidrhost(var.network_ipv4, 18) &&
       toset(var.guests.nginx.denied_egress) == toset([
         cidrhost(var.network_ipv4, 0),
@@ -48,6 +51,6 @@ run "plan" {
       ]),
       false,
     )
-    error_message = "Radicale must not initiate bridge connections, and nginx must not block its backend."
+    error_message = "Radicale must use .18 and nginx must not block its backend."
   }
 }

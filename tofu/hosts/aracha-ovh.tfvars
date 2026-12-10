@@ -231,4 +231,25 @@ guests = {
     ]
   }
 
+  wireguard = {
+    image         = "images:nixos/unstable"
+    ipv4          = "10.77.3.12"
+    cpu_allowance = "100ms/100ms"
+    memory        = "2GiB"
+    disk_size     = "5GiB"
+
+    public_ports = [
+      {
+        protocol = "udp"
+        port     = 443
+      },
+    ]
+    private_ports = []
+    # WireGuard exit peers only need the bridge gateway for DNS/DHCP and the Internet.
+    denied_egress = [
+      "10.77.3.0",
+      "10.77.3.2-10.77.3.255",
+    ]
+  }
+
 }
