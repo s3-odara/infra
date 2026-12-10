@@ -27,10 +27,10 @@ let
         exec 9>${lib.escapeShellArg lockFile}
         ${pkgs.util-linux}/bin/flock 9
         cleanup() {
-          ${pkgs.systemd}/bin/systemctl start ${lib.escapeShellArg cfg.lock.unit}
+          ${pkgs.systemd}/bin/systemctl start ${lib.escapeShellArg cfg.lock.unit} >&2
         }
         trap cleanup EXIT
-        ${pkgs.systemd}/bin/systemctl stop ${lib.escapeShellArg cfg.lock.unit}
+        ${pkgs.systemd}/bin/systemctl stop ${lib.escapeShellArg cfg.lock.unit} >&2
         "$@"
       ''
     else if cfg.lock.mode == "shared-file" then
@@ -87,22 +87,34 @@ let
     month="$(TZ=Asia/Tokyo ${pkgs.coreutils}/bin/date +%Y-%m)"
     timestamp="$(${pkgs.coreutils}/bin/date --utc +%Y%m%dT%H%M%SZ)"
     recipient="$(${pkgs.age}/bin/age-keygen -y ${config.sops.age.keyFile})"
-    export RCLONE_CONFIG_R2_TYPE=s3
-    export RCLONE_CONFIG_R2_PROVIDER=Cloudflare
-    export RCLONE_CONFIG_R2_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID"
-    export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY"
-    export RCLONE_CONFIG_R2_ENDPOINT=${r2Endpoint}
-    export RCLONE_CONFIG_R2_REGION=auto
-    export RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
+    archive="$(${pkgs.coreutils}/bin/mktemp /tmp/monthly-backup.XXXXXX.tar.zst.age)"
+    cleanup() {
+      ${pkgs.coreutils}/bin/rm -f "$archive"
+    }
+    trap cleanup EXIT
 
-    ${pkgs.gnutar}/bin/tar \
+    ${lib.optionalString (runUnderLock != null) "${runUnderLock} "}${pkgs.gnutar}/bin/tar \
       --create --file=- --directory=${lib.escapeShellArg cfg.monthly.directory} \
       --numeric-owner --acls --xattrs --sparse \
       ${tarArgs} \
       | ${pkgs.zstd}/bin/zstd --quiet --threads=1 --stdout \
       | ${lib.getExe pkgs.age} --encrypt --recipient "$recipient" \
-      | ${lib.getExe pkgs.rclone} --config /dev/null rcat \
-        "r2:${cfg.name}/archive/$month/$timestamp.tar.zst.age"
+      > "$archive"
+
+    sha256="$(${pkgs.coreutils}/bin/sha256sum "$archive" | ${pkgs.coreutils}/bin/cut -d' ' -f1)"
+    url="${r2Endpoint}/${cfg.name}/archive/$month/$timestamp.tar.zst.age"
+
+    # Pass credentials via stdin config so the secret access key stays out of
+    # /proc/cmdline and execve audit logs.
+    printf 'user = "%s:%s"\n' "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY" \
+      | ${lib.getExe pkgs.curl} \
+          --fail-with-body --silent --show-error \
+          --retry 3 --connect-timeout 30 --max-time 180 \
+          --aws-sigv4 "aws:amz:auto:s3" \
+          --header "x-amz-content-sha256: $sha256" \
+          --upload-file "$archive" \
+          --config - \
+          "$url"
   '';
 
   mkBackupService =
@@ -325,8 +337,7 @@ in
 
         "${cfg.name}-monthly-backup" = mkBackupService {
           description = "Create an encrypted monthly ${cfg.displayName} backup";
-          execStart =
-            if runUnderLock != null then "${runUnderLock} ${monthlyArchiveScript}" else monthlyArchiveScript;
+          execStart = monthlyArchiveScript;
         };
       };
 
