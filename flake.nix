@@ -230,9 +230,7 @@
           system = "x86_64-linux";
           specialArgs.configurationName = "wireguard";
           modules = [
-            sops-nix.nixosModules.sops
             ./modules/guest
-            ./modules/guest/secrets.nix
             ./guests/wireguard/configuration.nix
           ];
         };
