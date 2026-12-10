@@ -37,24 +37,6 @@
       sableUnwrapped = sable-next.packages.x86_64-linux.sable-unwrapped;
       infraOverlay = import ./modules/overlay.nix { sable-unwrapped = sableUnwrapped; };
       pkgs = nixpkgs.legacyPackages.x86_64-linux.extend infraOverlay;
-      topology = builtins.fromJSON (builtins.readFile ./topology.json);
-
-      mkHost =
-        host:
-        nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs.configurationName = host;
-
-          modules = [
-            disko.nixosModules.disko
-            sops-nix.nixosModules.sops
-            { nixpkgs.overlays = [ infraOverlay ]; }
-            ./modules/host
-            ./hosts/${host}/configuration.nix
-          ];
-        };
-
-      hostConfigurations = builtins.mapAttrs (host: _: mkHost host) topology.hosts;
 
       kexecInstaller =
         (nixpkgs.lib.nixosSystem {
@@ -75,6 +57,54 @@
             }
           ];
         }).config.system.build.kexecInstallerTarball;
+      topology = builtins.fromJSON (builtins.readFile ./topology.json);
+
+      mkHost =
+        host:
+        nixpkgs.lib.nixosSystem {
+          system = "x86_64-linux";
+          specialArgs.configurationName = host;
+
+          modules = [
+            disko.nixosModules.disko
+            sops-nix.nixosModules.sops
+            { nixpkgs.overlays = [ infraOverlay ]; }
+            ./modules/host
+            ./hosts/${host}/configuration.nix
+          ];
+        };
+
+      mkGuest =
+        host: guest:
+        nixpkgs.lib.nixosSystem {
+          system = "x86_64-linux";
+          specialArgs = {
+            configurationName = "${host}-${guest}";
+            hostName = host;
+            guestName = guest;
+            sable-unwrapped = sableUnwrapped;
+          };
+          modules = [
+            sops-nix.nixosModules.sops
+            { nixpkgs.overlays = [ infraOverlay ]; }
+            ./modules/guest
+            ./guests/${guest}/configuration.nix
+          ];
+        };
+
+      hostConfigurations = builtins.mapAttrs (host: _: mkHost host) topology.hosts;
+
+      guestConfigurations = builtins.listToAttrs (
+        nixpkgs.lib.concatLists (
+          nixpkgs.lib.mapAttrsToList (
+            host: hostCfg:
+            map (guest: {
+              name = "${host}-${guest}";
+              value = mkGuest host guest;
+            }) hostCfg.guests
+          ) topology.hosts
+        )
+      );
     in
     {
       formatter.x86_64-linux = pkgs.nixfmt;
@@ -108,96 +138,6 @@
         sable = sableUnwrapped;
       };
 
-      nixosConfigurations = hostConfigurations // {
-
-        prosody = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs.configurationName = "prosody";
-          modules = [
-            sops-nix.nixosModules.sops
-            ./modules/guest
-            ./modules/guest/secrets.nix
-            ./guests/prosody/configuration.nix
-          ];
-        };
-
-        knot = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs.configurationName = "knot";
-          modules = [
-            sops-nix.nixosModules.sops
-            ./modules/guest
-            ./modules/guest/secrets.nix
-            ./guests/knot/configuration.nix
-          ];
-        };
-
-        nginx = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs = {
-            configurationName = "nginx";
-            sable-unwrapped = sable-next.packages.x86_64-linux.sable-unwrapped;
-          };
-          modules = [
-            sops-nix.nixosModules.sops
-            ./modules/guest
-            ./modules/guest/secrets.nix
-            ./guests/nginx/configuration.nix
-          ];
-        };
-
-        tuwunel = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs.configurationName = "tuwunel";
-          modules = [
-            sops-nix.nixosModules.sops
-            ./modules/guest
-            ./modules/guest/secrets.nix
-            ./guests/tuwunel/configuration.nix
-          ];
-        };
-
-        sygnal = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs.configurationName = "sygnal";
-          modules = [
-            sops-nix.nixosModules.sops
-            ./modules/guest
-            ./modules/guest/secrets.nix
-            ./guests/sygnal/configuration.nix
-          ];
-        };
-
-        radicale = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs.configurationName = "radicale";
-          modules = [
-            sops-nix.nixosModules.sops
-            ./modules/guest
-            ./modules/guest/secrets.nix
-            ./guests/radicale/configuration.nix
-          ];
-        };
-
-        rtc = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs.configurationName = "rtc";
-          modules = [
-            sops-nix.nixosModules.sops
-            ./modules/guest
-            ./modules/guest/secrets.nix
-            ./guests/rtc/configuration.nix
-          ];
-        };
-
-        wireguard = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs.configurationName = "wireguard";
-          modules = [
-            ./modules/guest
-            ./guests/wireguard/configuration.nix
-          ];
-        };
-      };
+      nixosConfigurations = hostConfigurations // guestConfigurations;
     };
 }

@@ -10,6 +10,8 @@ let
   nonPublicIPv4 = import ../../modules/guest/non-public-ipv4.nix;
 in
 {
+  infra.guest.secrets.enable = false;
+
   boot.kernel.sysctl = {
     "net.ipv4.ip_forward" = 1;
     "net.ipv4.conf.all.rp_filter" = 1;

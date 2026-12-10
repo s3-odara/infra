@@ -19,7 +19,7 @@ help topic="":
       check                   Validate the configuration statically
       collect-logs            Collect logs and runtime information from a host
       install-host            Install a NixOS host
-      deploy-guest-closures   Build and remotely activate aracha-ovh guests
+      deploy-guest-closures   Build and remotely activate guests on a host
       manage-secrets          Manage host and guest secrets
 
       apply-tofu              Apply only the Incus OpenTofu configuration

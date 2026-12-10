@@ -65,7 +65,7 @@ install -m 0644 "$tmp/flake.nix" "$repo_root/flake.nix"
 
 log "Building the configured Sable site"
 nix build --no-link --max-jobs 1 --cores 2 \
-  "path:$repo_root#nixosConfigurations.nginx.config.system.build.sable"
+  "path:$repo_root#nixosConfigurations.aracha-ovh-nginx.config.system.build.sable"
 
 git -C "$repo_root" diff --stat -- flake.nix flake.lock
 git -C "$repo_root" diff -- flake.nix flake.lock

@@ -13,6 +13,6 @@ guest_list=$("$repo_root/scripts/guest-list.sh" "$host")
 printf 'path:.#nixosConfigurations.%s.config.system.build.toplevel\n' "$host"
 if [[ -n $guest_list ]]; then
   while IFS= read -r guest; do
-    printf 'path:.#nixosConfigurations.%s.config.system.build.toplevel\n' "$guest"
+    printf 'path:.#nixosConfigurations.%s-%s.config.system.build.toplevel\n' "$host" "$guest"
   done <<<"$guest_list"
 fi

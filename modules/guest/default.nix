@@ -23,7 +23,10 @@ let
   '';
 in
 {
-  imports = [ ../cachix.nix ];
+  imports = [
+    ../cachix.nix
+    ./secrets.nix
+  ];
 
   # The Incus network does not provide IPv6 connectivity to guests.
   networking.enableIPv6 = false;
