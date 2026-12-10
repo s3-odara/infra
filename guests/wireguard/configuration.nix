@@ -126,7 +126,13 @@ in
     privateKeyFile = "/var/lib/wireguard/private.key";
     generatePrivateKeyFile = true;
 
-    peers = [ ];
+    peers = [
+      {
+        publicKey = "yU1hCHc9LefpC8GkKX6+sRoHJactW8yBSxxmLEu3WAE=";
+        presharedKeyFile = "/var/lib/wireguard/peer-10.0.0.2.psk";
+        allowedIPs = [ "10.0.0.2/32" ];
+      }
+    ];
   };
 
   system.stateVersion = "26.05";
