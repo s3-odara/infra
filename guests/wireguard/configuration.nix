@@ -150,6 +150,11 @@ in
         presharedKeyFile = "/var/lib/wireguard/peer-10.0.0.2.psk";
         allowedIPs = [ "10.0.0.2/32" ];
       }
+      {
+        publicKey = "NGoLYVAykvi/pJifIWEWKBOZXqQpIwX4CSSHUMPSMmU=";
+        presharedKeyFile = "/var/lib/wireguard/peer-10.0.0.3.psk";
+        allowedIPs = [ "10.0.0.3/32" ];
+      }
     ];
   };
 
