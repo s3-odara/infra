@@ -20,6 +20,10 @@ in
     "net.ipv4.conf.default.send_redirects" = 0;
     "net.ipv4.conf.all.accept_source_route" = 0;
     "net.ipv4.conf.default.accept_source_route" = 0;
+    "net.ipv4.conf.all.secure_redirects" = 0;
+    "net.ipv4.conf.default.secure_redirects" = 0;
+    "net.ipv4.icmp_echo_ignore_broadcasts" = 1;
+    "net.ipv4.icmp_ignore_bogus_error_responses" = 1;
   };
 
   networking.hostName = configurationName;
@@ -61,7 +65,7 @@ in
 
         chain postrouting {
           type nat hook postrouting priority srcnat; policy accept;
-          iifname "wg0" oifname "eth0" meta nfproto ipv4 masquerade
+          iifname "wg0" oifname "eth0" meta nfproto ipv4 masquerade fully-random
         }
       '';
     };
@@ -75,10 +79,12 @@ in
         "CAP_NET_ADMIN"
         "CAP_NET_BIND_SERVICE"
       ];
+      DevicePolicy = "closed";
       LockPersonality = true;
       MemoryDenyWriteExecute = true;
       NoNewPrivileges = true;
       PrivateDevices = true;
+      PrivateIPC = true;
       PrivateTmp = true;
       ProtectClock = true;
       ProtectControlGroups = true;
@@ -87,6 +93,7 @@ in
       ProtectKernelLogs = true;
       ProtectKernelModules = true;
       ProtectKernelTunables = true;
+      ProtectProc = "invisible";
       ProtectSystem = "strict";
       RestrictAddressFamilies = [
         "AF_INET"
@@ -99,6 +106,17 @@ in
       StateDirectory = "wireguard";
       StateDirectoryMode = "0700";
       SystemCallArchitectures = "native";
+      SystemCallFilter = [
+        "@system-service"
+        "~@mount"
+        "~@reboot"
+        "~@swap"
+        "~@module"
+        "~@raw-io"
+        "~@obsolete"
+        "~@debug"
+        "~@cpu-emulation"
+      ];
       UMask = "0077";
     };
     preStart = lib.mkBefore (

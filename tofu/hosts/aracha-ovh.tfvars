@@ -247,8 +247,13 @@ guests = {
     private_ports = []
     # WireGuard exit peers only need the bridge gateway for DNS/DHCP and the Internet.
     denied_egress = [
+      "10.0.0.0-10.77.2.255",
       "10.77.3.0",
       "10.77.3.2-10.77.3.255",
+      "10.77.4.0-10.255.255.255",
+      "100.64.0.0/10",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
     ]
   }
 
