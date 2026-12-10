@@ -153,11 +153,11 @@ let
     chmod -R u+w "$out"
     ${pkgs.findutils}/bin/find "$out" -type f \( -name '*.gz' -o -name '*.br' \) -delete
     # Keep the separate gate for Cinny's runtime-injected drag style.
-    printf '%s  %s\n' 2b609a83eeb53ee19c83e48bca5687b6606161f7f6972f6b6babb9a932acd407 "$out/assets/index-DWIvG3QT.js" | ${pkgs.coreutils}/bin/sha256sum -c -
-    substituteInPlace "$out/assets/index-DWIvG3QT.js" \
+    printf '%s  %s\n' ad7f33d49568e5ad658056cc64d362d3c3c4e37de1b6f1f85e81d1a0215090f2 "$out/assets/index-DbVdxTLv.js" | ${pkgs.coreutils}/bin/sha256sum -c -
+    substituteInPlace "$out/assets/index-DbVdxTLv.js" \
       --replace-fail \
-        'document.head.appendChild(e),(t=e.sheet)===null||t===void 0||t.insertRule("* { pointer-events: none !important; }")' \
-        'e.textContent="* { pointer-events: none !important; }",document.head.appendChild(e)'
+        'document.head.appendChild(t),(e=t.sheet)===null||e===void 0||e.insertRule("* { pointer-events: none !important; }")' \
+        't.textContent="* { pointer-events: none !important; }",document.head.appendChild(t)'
     cat > "$out/config.json" <<'JSON'
     {
       "defaultHomeserver": 0,
