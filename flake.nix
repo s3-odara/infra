@@ -34,12 +34,27 @@
       ...
     }:
     let
-      checkSygnalPins =
-        nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/check-sygnal-pins/package.nix
-          { };
-      nixStoreDedup =
-        nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/nix-store-dedup/package.nix
-          { };
+      sableUnwrapped = sable-next.packages.x86_64-linux.sable-unwrapped;
+      infraOverlay = import ./modules/overlay.nix { sable-unwrapped = sableUnwrapped; };
+      pkgs = nixpkgs.legacyPackages.x86_64-linux.extend infraOverlay;
+      topology = builtins.fromJSON (builtins.readFile ./topology.json);
+
+      mkHost =
+        host:
+        nixpkgs.lib.nixosSystem {
+          system = "x86_64-linux";
+          specialArgs.configurationName = host;
+
+          modules = [
+            disko.nixosModules.disko
+            sops-nix.nixosModules.sops
+            { nixpkgs.overlays = [ infraOverlay ]; }
+            ./modules/host
+            ./hosts/${host}/configuration.nix
+          ];
+        };
+
+      hostConfigurations = builtins.mapAttrs (host: _: mkHost host) topology.hosts;
 
       kexecInstaller =
         (nixpkgs.lib.nixosSystem {
@@ -62,72 +77,38 @@
         }).config.system.build.kexecInstallerTarball;
     in
     {
-      formatter.x86_64-linux = nixpkgs.legacyPackages.x86_64-linux.nixfmt;
+      formatter.x86_64-linux = pkgs.nixfmt;
       checks.x86_64-linux = {
-        check-sygnal-pins = checkSygnalPins;
-        nix-store-dedup = nixStoreDedup;
+        inherit (pkgs.infra) check-sygnal-pins nix-store-dedup;
       };
 
       packages.x86_64-linux = {
-        age = nixpkgs.legacyPackages.x86_64-linux.age;
-        check-sygnal-pins = checkSygnalPins;
-        curl = nixpkgs.legacyPackages.x86_64-linux.curl;
-        eturnal = nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/eturnal/package.nix { };
-        gh = nixpkgs.legacyPackages.x86_64-linux.gh;
-        gnupg = nixpkgs.legacyPackages.x86_64-linux.gnupg;
-        jq = nixpkgs.legacyPackages.x86_64-linux.jq;
-        matrix-bot = nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/matrix-bot/package.nix { };
-        mkpasswd = nixpkgs.legacyPackages.x86_64-linux.mkpasswd;
+        inherit (pkgs)
+          age
+          curl
+          gh
+          gnupg
+          jq
+          mkpasswd
+          nixos-anywhere
+          opentofu
+          shellcheck
+          shfmt
+          sops
+          ;
+        inherit (pkgs.infra)
+          check-sygnal-pins
+          eturnal
+          matrix-bot
+          nix-store-dedup
+          sygnal
+          web-client-html
+          ;
         kexec-installer = kexecInstaller;
-        nixos-anywhere = nixpkgs.legacyPackages.x86_64-linux.nixos-anywhere;
-        nix-store-dedup = nixStoreDedup;
-        opentofu = nixpkgs.legacyPackages.x86_64-linux.opentofu;
-        sable = sable-next.packages.x86_64-linux.sable-unwrapped;
-        shellcheck = nixpkgs.legacyPackages.x86_64-linux.shellcheck;
-        shfmt = nixpkgs.legacyPackages.x86_64-linux.shfmt;
-        sygnal = nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/sygnal/package.nix { };
-        sops = nixpkgs.legacyPackages.x86_64-linux.sops;
-        web-client-html =
-          nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/web-client-html/package.nix
-            { };
+        sable = sableUnwrapped;
       };
 
-      nixosConfigurations = {
-        mecha-vultr = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs.configurationName = "mecha-vultr";
-
-          modules = [
-            disko.nixosModules.disko
-            ./modules/host
-            ./hosts/mecha-vultr/disko.nix
-            ./hosts/mecha-vultr/configuration.nix
-          ];
-        };
-
-        tencha-conoha = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs.configurationName = "tencha-conoha";
-
-          modules = [
-            disko.nixosModules.disko
-            ./modules/host
-            ./hosts/tencha-conoha/disko.nix
-            ./hosts/tencha-conoha/configuration.nix
-          ];
-        };
-
-        aracha-ovh = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs.configurationName = "aracha-ovh";
-
-          modules = [
-            disko.nixosModules.disko
-            ./modules/host
-            ./hosts/aracha-ovh/disko.nix
-            ./hosts/aracha-ovh/configuration.nix
-          ];
-        };
+      nixosConfigurations = hostConfigurations // {
 
         prosody = nixpkgs.lib.nixosSystem {
           system = "x86_64-linux";

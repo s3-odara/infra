@@ -1,33 +1,23 @@
+{ lib, ... }:
+
+let
+  certificates = import ../../modules/certificates.nix { inherit lib; };
+in
 {
-  configurationName,
-  lib,
-  pkgs,
-  ...
-}:
-
-{
-  imports = [
-    ./ct-monitor.nix
-    ./hardening.nix
-    ./kernel.nix
-  ];
-
-  networking.hostName = configurationName;
-
   # OVH currently presents this VPS through legacy BIOS, not UEFI.
-  boot.loader.grub.enable = true;
+  infra.host.disko = {
+    device = "/dev/sda";
+    bootMode = "bios";
+  };
 
-  # Required storage, network, and WireGuard drivers are built into the kernel.
-  boot.initrd.includeDefaultModules = false;
-  # Incus requests this for VM support, which this container-only host omits.
-  boot.kernelModules.vhost_vsock = lib.mkForce false;
-  boot.initrd.systemd.tpm2.enable = false;
-  systemd.tpm2.enable = false;
-
-  networking = {
-    useNetworkd = true;
-    useDHCP = false;
-    enableIPv6 = false;
+  infra.host.kernel = {
+    configfile = ./kernel.config;
+    requiredPlatformBuiltins = [
+      "BLK_DEV_SD"
+      "SCSI"
+      "SCSI_VIRTIO"
+      "VIRTIO_CONSOLE"
+    ];
   };
 
   systemd.network.links."10-uplink" = {
@@ -40,58 +30,12 @@
     networkConfig.DHCP = "ipv4";
   };
 
-  users.users.root.hashedPassword = "!";
+  infra.host.secrets.enableHealthchecks = true;
 
-  users.users.me = {
-    isNormalUser = true;
-    uid = 1000;
-    extraGroups = [ "incus" ];
-
-    openssh.authorizedKeys.keys = [
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICblPjqCTllD9zDPGS++Urlw4XqyXixufgn8iFEoDnkK"
-    ];
-
-    # nixos-anywhere --extra-files ./bootstrap
-    hashedPasswordFile = "/etc/nixos-secrets/me-password-hash";
-  };
-
-  security.sudo.enable = false;
-  security.doas = {
+  infra.host.ctMonitor = {
     enable = true;
-    extraRules = [
-      {
-        users = [ "me" ];
-        persist = true;
-      }
-    ];
+    domain = certificates.apex;
+    initialCursor = "16955548675";
+    certificates = certificates.ctMonitorCertificates;
   };
-
-  virtualisation.incus.enable = true;
-  # Prefer the current stable release over the NixOS module's LTS default.
-  virtualisation.incus.package = pkgs.incus;
-  services.chrony.enableRTCTrimming = false;
-  networking.nftables.enable = true;
-  networking.nftables.flushRuleset = false;
-
-  # Allow guests to reach the DHCP/DNS service on the managed Incus bridge.
-  networking.firewall.interfaces.incusbr0 = {
-    allowedTCPPorts = [ 53 ];
-    allowedUDPPorts = [
-      53
-      67
-    ];
-  };
-
-  nix.settings.experimental-features = [
-    "nix-command"
-    "flakes"
-  ];
-
-  environment.systemPackages = with pkgs; [
-    git
-    just
-    opentofu
-  ];
-
-  system.stateVersion = "26.05";
 }

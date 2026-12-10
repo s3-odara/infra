@@ -1,14 +1,13 @@
 {
-  configfile,
-  requiredPlatformBuiltins,
-}:
-{
+  config,
   configurationName,
+  lib,
   pkgs,
   ...
 }:
 
 let
+  cfg = config.infra.host.kernel;
   kernelBase = pkgs.linuxPackages_latest.kernel;
 
   manualKernel = pkgs.linuxManualConfig {
@@ -19,7 +18,7 @@ let
       kernelPatches
       ;
 
-    inherit configfile;
+    inherit (cfg) configfile;
     features = kernelBase.features;
     stdenv = pkgs.llvmPackages_22.stdenv;
   };
@@ -150,8 +149,33 @@ let
     "ZERO_CALL_USED_REGS"
   ];
 
+  # Common x86_64 virtio/Btrfs host platform baseline.
+  requiredCommonPlatformBuiltins = [
+    "ACPI"
+    "BLK_DEV_INITRD"
+    "BTRFS_FS"
+    "BTRFS_FS_POSIX_ACL"
+    "DEVTMPFS"
+    "EFI_PARTITION"
+    "PCI"
+    "SERIAL_8250"
+    "SERIAL_8250_CONSOLE"
+    "TMPFS"
+    "TTY"
+    "UNIX98_PTYS"
+    "VIRTIO"
+    "VIRTIO_BALLOON"
+    "VIRTIO_NET"
+    "VIRTIO_PCI"
+  ]
+  ++ lib.optionals (config.infra.host.disko.bootMode == "uefi") [
+    "EFI"
+    "EFI_STUB"
+  ];
+
   requiredBuiltins =
-    requiredPlatformBuiltins
+    requiredCommonPlatformBuiltins
+    ++ cfg.requiredPlatformBuiltins
     ++ requiredSystemBuiltins
     ++ requiredWorkloadBuiltins
     ++ requiredSecurityBuiltins;
@@ -216,7 +240,7 @@ let
 
       mkdir build
       export buildRoot="$PWD/build"
-      cp ${configfile} "$buildRoot/.config"
+      cp ${cfg.configfile} "$buildRoot/.config"
       chmod u+w "$buildRoot/.config"
       make "''${makeFlags[@]}" olddefconfig
 
@@ -239,16 +263,31 @@ let
   });
 in
 {
-  boot.kernelPackages = pkgs.linuxPackagesFor hostKernel;
-  system.build.kernelConfig = generatedKernelConfig;
+  options.infra.host.kernel = {
+    configfile = lib.mkOption {
+      type = lib.types.path;
+      description = "Checked-in kernel .config file for this host.";
+    };
 
-  assertions =
-    map (option: {
-      assertion = hostKernel.config.isYes option;
-      message = "${configurationName} requires CONFIG_${option}=y";
-    }) requiredBuiltins
-    ++ map (option: {
-      assertion = hostKernel.config.isDisabled option;
-      message = "${configurationName} requires CONFIG_${option}=n";
-    }) requiredDisabled;
+    requiredPlatformBuiltins = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Host platform kernel CONFIG_* options required to be built-in (=y).";
+    };
+  };
+
+  config = {
+    boot.kernelPackages = pkgs.linuxPackagesFor hostKernel;
+    system.build.kernelConfig = generatedKernelConfig;
+
+    assertions =
+      map (option: {
+        assertion = hostKernel.config.isYes option;
+        message = "${configurationName} requires CONFIG_${option}=y";
+      }) requiredBuiltins
+      ++ map (option: {
+        assertion = hostKernel.config.isDisabled option;
+        message = "${configurationName} requires CONFIG_${option}=n";
+      }) requiredDisabled;
+  };
 }

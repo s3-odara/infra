@@ -1,6 +1,20 @@
 # Shared JST maintenance window so monthly backups, daily backups, GC,
 # upgrades, pruning, Btrfs balance, and storage checks stay ordered without overlap.
 {
+  mkTimerConfig =
+    {
+      calendar,
+      delay,
+      persistent ? false,
+    }:
+    {
+      OnCalendar = calendar;
+      Persistent = persistent;
+      RandomizedDelaySec = delay;
+      FixedRandomDelay = true;
+      AccuracySec = "1s";
+    };
+
   monthly = {
     tuwunelBackup = {
       calendar = "*-*-01 02:15:00 Asia/Tokyo";
