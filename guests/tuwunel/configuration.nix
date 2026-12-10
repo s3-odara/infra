@@ -1,26 +1,20 @@
 {
   config,
-  configurationName,
   lib,
   pkgs,
   ...
 }:
 
 let
+  topology = import ../../modules/topology.nix;
   maintenanceSchedule = import ../../modules/maintenance-schedule.nix;
-  oneshotHardening = import ../../modules/guest/oneshot-hardening.nix;
-  notifyNtfy = pkgs.callPackage ../../packages/notify-ntfy/package.nix { };
-  matrixBot = pkgs.callPackage ../../packages/matrix-bot/package.nix { };
+  systemdHardening = import ../../modules/systemd-hardening.nix;
   registrationToken = "/var/lib/tuwunel/registration-token";
   backupDirectory = "/var/lib/tuwunel-backups";
   livekitUrl = "wss://rtc.matrix.odarah.org";
   livekitApiKey = "tuwunel";
 in
 {
-  networking.hostName = configurationName;
-  networking.useDHCP = true;
-  networking.firewall.enable = false;
-
   networking.nftables = {
     enable = true;
     flushRuleset = false;
@@ -31,8 +25,8 @@ in
           type filter hook output priority filter; policy accept;
 
           meta skuid "matrix-bot" ip daddr 127.0.0.1 tcp dport 8008 counter accept
-          meta skuid "matrix-bot" ip daddr 10.77.3.15 tcp dport 7880 counter accept
-          meta skuid "matrix-bot" ip daddr 10.77.3.13 tcp sport 8081 ct direction reply counter accept
+          meta skuid "matrix-bot" ip daddr ${topology.guestAddress "rtc"} tcp dport 7880 counter accept
+          meta skuid "matrix-bot" ip daddr ${topology.guestAddress "nginx"} tcp sport 8081 ct direction reply counter accept
           meta skuid "matrix-bot" counter reject with icmpx type admin-prohibited
         }
       '';
@@ -64,7 +58,7 @@ in
       server_name = "matrix.odarah.org";
       address = [
         "127.0.0.1"
-        "10.77.3.14"
+        (topology.guestAddress "tuwunel")
       ];
       port = [ 8008 ];
       ip_source = "rightmost_x_forwarded_for";
@@ -217,7 +211,7 @@ in
     requires = [ "tuwunel.service" ];
     after = [ "tuwunel.service" ];
     unitConfig.OnFailure = "backup-failure-notify@%n.service";
-    serviceConfig = oneshotHardening.base // {
+    serviceConfig = systemdHardening.base // {
       Type = "oneshot";
       TimeoutStartSec = "10m";
       ExecStart = "${pkgs.systemd}/bin/systemctl kill --kill-whom=main --signal=SIGUSR2 tuwunel.service";
@@ -228,13 +222,9 @@ in
 
   systemd.timers.tuwunel-online-backup = {
     wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnCalendar = maintenanceSchedule.daily.tuwunelOnlineBackup.calendar;
-      Persistent = true;
-      RandomizedDelaySec = maintenanceSchedule.daily.tuwunelOnlineBackup.delay;
-      FixedRandomDelay = true;
-      AccuracySec = "1s";
-    };
+    timerConfig = maintenanceSchedule.mkTimerConfig (
+      maintenanceSchedule.daily.tuwunelOnlineBackup // { persistent = true; }
+    );
   };
 
   systemd.services.tuwunel-local-media-prune = {
@@ -246,7 +236,7 @@ in
       "tuwunel.service"
       "nftables.service"
     ];
-    serviceConfig = oneshotHardening.base // {
+    serviceConfig = systemdHardening.base // {
       Type = "oneshot";
       User = "matrix-bot";
       Group = "matrix-bot";
@@ -288,13 +278,9 @@ in
   systemd.timers.tuwunel-local-media-prune = {
     description = "Daily local Tuwunel media expiry after seven days";
     wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnCalendar = maintenanceSchedule.daily.tuwunelMediaPrune.calendar;
-      Persistent = true;
-      RandomizedDelaySec = maintenanceSchedule.daily.tuwunelMediaPrune.delay;
-      FixedRandomDelay = true;
-      AccuracySec = "1s";
-    };
+    timerConfig = maintenanceSchedule.mkTimerConfig (
+      maintenanceSchedule.daily.tuwunelMediaPrune // { persistent = true; }
+    );
   };
 
   sops = {
@@ -305,10 +291,6 @@ in
         mode = "0400";
         restartUnits = [ "tuwunel.service" ];
       };
-      ntfy_topic = { };
-      r2_access_key_id = { };
-      r2_secret_access_key = { };
-      restic_repository_password = { };
       matrix_bot_device_id = { };
       matrix_bot_access_token = { };
       livekit_api_secret = { };
@@ -324,16 +306,6 @@ in
         mode = "0400";
         restartUnits = [ "tuwunel.service" ];
       };
-      "restic-r2.env" = {
-        content = ''
-          AWS_ACCESS_KEY_ID=${config.sops.placeholder.r2_access_key_id}
-          AWS_SECRET_ACCESS_KEY=${config.sops.placeholder.r2_secret_access_key}
-          AWS_DEFAULT_REGION=auto
-        '';
-        owner = "root";
-        group = "root";
-        mode = "0400";
-      };
 
       "matrix-bot.env" = {
         content = ''
@@ -342,9 +314,9 @@ in
           MATRIX_ACCESS_TOKEN=${config.sops.placeholder.matrix_bot_access_token}
           LIVEKIT_API_KEY=${livekitApiKey}
           LIVEKIT_API_SECRET=${config.sops.placeholder.livekit_api_secret}
-          LIVEKIT_API_URL=http://10.77.3.15:7880
+          LIVEKIT_API_URL=http://${topology.guestAddress "rtc"}:7880
           LIVEKIT_WS_URL=${livekitUrl}
-          MEET_LISTEN_ADDR=10.77.3.14:8081
+          MEET_LISTEN_ADDR=${topology.guestAddress "tuwunel"}:8081
         '';
         owner = "matrix-bot";
         group = "matrix-bot";
@@ -354,92 +326,29 @@ in
     };
   };
 
-  services.restic.backups.tuwunel = {
-    repository = "s3:https://6ecd930c8cd4dc63f87c9398762626e8.r2.cloudflarestorage.com/tuwunel/restic";
-    paths = [
-      backupDirectory
-      "/var/lib/tuwunel/media"
-      registrationToken
-      "/var/lib/matrix-bot"
-    ];
-    environmentFile = config.sops.templates."restic-r2.env".path;
-    passwordFile = config.sops.secrets.restic_repository_password.path;
-    initialize = true;
-    pruneOpts = [
-      "--keep-daily 14"
-      "--keep-weekly 8"
-    ];
-    backupPrepareCommand = ''
-      ${pkgs.systemd}/bin/systemctl stop matrix-bot.service
-    '';
-    backupCleanupCommand = ''
-      ${pkgs.systemd}/bin/systemctl start matrix-bot.service
-    '';
-    timerConfig = {
-      OnCalendar = maintenanceSchedule.daily.matrixBotBackup.calendar;
-      Persistent = true;
-      RandomizedDelaySec = maintenanceSchedule.daily.matrixBotBackup.delay;
-      FixedRandomDelay = true;
-      AccuracySec = "1s";
+  infra.guest.backup = {
+    enable = true;
+    displayName = "Tuwunel";
+    lock = {
+      mode = "stop-service";
+      unit = "matrix-bot.service";
     };
-  };
-
-  systemd.services."restic-backups-tuwunel".serviceConfig = oneshotHardening.backup;
-
-  systemd.services."backup-failure-notify@".serviceConfig = oneshotHardening.notification // {
-    Type = "oneshot";
-    LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
-    ExecStart = "${notifyNtfy}/bin/notify-ntfy --topic-file %d/ntfy-topic -- \"Tuwunel backup failed\"";
-  };
-  systemd.services."restic-backups-tuwunel".unitConfig.OnFailure = "backup-failure-notify@%n.service";
-  systemd.services.tuwunel-monthly-backup = {
-    description = "Create an encrypted monthly Tuwunel backup";
-    wants = [ "network-online.target" ];
-    after = [ "network-online.target" ];
-    unitConfig.OnFailure = "backup-failure-notify@%n.service";
-    serviceConfig = oneshotHardening.backup // {
-      Type = "oneshot";
-      EnvironmentFile = config.sops.templates."restic-r2.env".path;
+    daily = {
+      paths = [
+        backupDirectory
+        "/var/lib/tuwunel/media"
+        registrationToken
+        "/var/lib/matrix-bot"
+      ];
+      inherit (maintenanceSchedule.daily.matrixBotBackup) calendar delay;
     };
-    preStart = ''
-      ${pkgs.systemd}/bin/systemctl stop matrix-bot.service
-    '';
-    script = ''
-      set -o pipefail
-      month="$(TZ=Asia/Tokyo ${pkgs.coreutils}/bin/date +%Y-%m)"
-      timestamp="$(${pkgs.coreutils}/bin/date --utc +%Y%m%dT%H%M%SZ)"
-      recipient="$(${pkgs.age}/bin/age-keygen -y ${config.sops.age.keyFile})"
-      export RCLONE_CONFIG_R2_TYPE=s3
-      export RCLONE_CONFIG_R2_PROVIDER=Cloudflare
-      export RCLONE_CONFIG_R2_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID"
-      export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY"
-      export RCLONE_CONFIG_R2_ENDPOINT=https://6ecd930c8cd4dc63f87c9398762626e8.r2.cloudflarestorage.com
-      export RCLONE_CONFIG_R2_REGION=auto
-      export RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
-
-      ${pkgs.gnutar}/bin/tar \
-        --create --file=- --directory=/ --numeric-owner --acls --xattrs --sparse \
-        var/lib/tuwunel-backups \
-        var/lib/tuwunel/registration-token \
-        var/lib/matrix-bot \
-        | ${pkgs.zstd}/bin/zstd --quiet --threads=1 --stdout \
-        | ${lib.getExe pkgs.age} --encrypt --recipient "$recipient" \
-        | ${lib.getExe pkgs.rclone} --config /dev/null rcat \
-          "r2:tuwunel/archive/$month/$timestamp.tar.zst.age"
-    '';
-    postStop = ''
-      ${pkgs.systemd}/bin/systemctl start matrix-bot.service
-    '';
-  };
-
-  systemd.timers.tuwunel-monthly-backup = {
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnCalendar = maintenanceSchedule.monthly.tuwunelBackup.calendar;
-      Persistent = true;
-      RandomizedDelaySec = maintenanceSchedule.monthly.tuwunelBackup.delay;
-      FixedRandomDelay = true;
-      AccuracySec = "1s";
+    monthly = {
+      paths = [
+        "var/lib/tuwunel-backups"
+        "var/lib/tuwunel/registration-token"
+        "var/lib/matrix-bot"
+      ];
+      inherit (maintenanceSchedule.monthly.tuwunelBackup) calendar delay;
     };
   };
 
@@ -458,46 +367,19 @@ in
     ];
     unitConfig.ConditionPathExists = config.sops.templates."matrix-bot.env".path;
 
-    serviceConfig = {
+    serviceConfig = systemdHardening.service // {
       User = "matrix-bot";
       Group = "matrix-bot";
       StateDirectory = "matrix-bot";
       StateDirectoryMode = "0700";
       EnvironmentFile = config.sops.templates."matrix-bot.env".path;
-      ExecStart = lib.getExe matrixBot;
+      ExecStart = lib.getExe pkgs.infra.matrix-bot;
       Restart = "on-failure";
       RestartSec = "30s";
-      UMask = "0077";
 
       # IPAddressAllow/Deny require cgroup BPF, which the host kernel disables.
       # The UID-scoped nftables rules above provide the egress restriction.
-      CapabilityBoundingSet = "";
-      LockPersonality = true;
-      MemoryDenyWriteExecute = true;
-      NoNewPrivileges = true;
-      PrivateDevices = true;
-      PrivateIPC = true;
-      PrivateTmp = true;
       ProcSubset = "pid";
-      ProtectClock = true;
-      ProtectControlGroups = true;
-      ProtectHome = true;
-      ProtectHostname = true;
-      ProtectKernelLogs = true;
-      ProtectKernelModules = true;
-      ProtectKernelTunables = true;
-      ProtectProc = "invisible";
-      ProtectSystem = "strict";
-      RemoveIPC = true;
-      RestrictAddressFamilies = [
-        "AF_UNIX"
-        "AF_INET"
-        "AF_INET6"
-      ];
-      RestrictNamespaces = true;
-      RestrictRealtime = true;
-      RestrictSUIDSGID = true;
-      SystemCallArchitectures = "native";
       SystemCallFilter = [
         "@system-service"
         "~@privileged"
@@ -505,6 +387,4 @@ in
       ];
     };
   };
-
-  system.stateVersion = "26.05";
 }

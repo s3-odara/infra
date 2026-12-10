@@ -1,258 +1,181 @@
-### Prosody 14まで`csi_battery_saver`を使う
+# ワークアラウンド一覧
 
-- 実装: `guests/prosody/configuration.nix:44-64,204-208`
-- 理由: 現在のProsodyでは、移行先にする予定の組み込み`csi_simple`をまだ使わない。
-- 対応: Community Moduleの`csi_battery_saver`、`csi_muc_priorities`、`track_muc_joins`をpackageと`extraModules`へ追加する。
-- 撤去条件: Prosody 14で`csi_simple`へ移行し、battery saverを削除できたとき。
-- 導入コミット: `bc1342a` (`feat(prosody): save battery`)
+現在有効な回避策とその撤去条件のみを記録する。
 
-### TuwunelがMSC4174を実装するまでSygnalを運用する
+## サービス・パッケージ
 
-- 実装: `guests/sygnal/`, `packages/sygnal/`, `flake.nix`, nginx proxy
-- 理由: 現在のTuwunelだけではMSC4174によるWeb Push配信を完結できない。
-- 対応: 独立したSygnal guestをPush Gatewayとして運用し、Tuwunelから通知を転送する。
-- 撤去条件: TuwunelがMSC4174を実装し、SygnalなしでWeb Pushできたとき。
-- 導入コミット: `ab2940c` (`feat(sable): self-host web push with Sygnal for Sable PWA`)
+### Prosody 14 まで `csi_battery_saver` を使う
 
-### SygnalのPython依存をローカル定義・固定する
+- **箇所**: `guests/prosody/configuration.nix`
+- **理由**: 移行先予定の組み込み `csi_simple` をまだ使えない。
+- **対応**: Community Module の `csi_battery_saver`・`csi_muc_priorities`・`track_muc_joins` を導入する。
+- **撤去条件**: Prosody 14 で `csi_simple` へ移行できたとき。
 
-- 実装: `packages/sygnal/package.nix:8-102`, `packages/sygnal/pins.json`
-- 理由: nixpkgsに`opentracing`と`jaeger-client`がなく、`pywebpush 2.3`とTwisted 26はSygnalのWeb Pushを壊す。
-- 撤去条件: nixpkgsまたはupstreamで依存関係が解決し、Sygnalの配信を確認できたとき。
-- 導入コミット:
-  - `ab2940c` (`feat(sable): self-host web push with Sygnal for Sable PWA`) — `opentracing`、`jaeger-client`のローカル定義
-  - `357aa01` (`fix(sygnal): pin pywebpush to upstream lock version`) — `pywebpush`
-  - `bd91209` (`fix: pinned Twisted 24.7.0`) — `Twisted`
+### Tuwunel が MSC4174 を実装するまで Sygnal を運用する
 
-### Sygnalの依存バージョン制約を緩和する
+- **箇所**: `guests/sygnal/`, `packages/sygnal/`, `guests/nginx/`
+- **理由**: 現行の Tuwunel 単体では MSC4174 による Web Push 配信を完結できない。
+- **対応**: 独立した Sygnal ゲストを Push Gateway として運用する。
+- **撤去条件**: Tuwunel が MSC4174 を実装し、Sygnal なしで Web Push できたとき。
 
-- 実装: `packages/sygnal/package.nix:117-121`
-- 理由: upstreamの`pyproject.toml`の上限では、nixpkgsにある新しい依存packageを利用できない。
-- 対応: `aioapns`を`<4.0`から`<5.0`、`prometheus_client`を`<0.8`から`<1.0`へ書き換える。
-- 撤去条件: upstreamが利用中のバージョンを許容するか、制約を書き換えずに依存を解決できたとき。
-- 導入コミット: `ab2940c` (`feat(sable): self-host web push with Sygnal for Sable PWA`)
+### Sygnal の Python 依存をローカル定義・バージョン固定・制約緩和する
 
-### Sygnalの期限切れ署名鍵証明書を限定的に許容する
+- **箇所**: `packages/sygnal/package.nix`, `packages/sygnal/pins.json`
+- **理由**: nixpkgs に `opentracing` と `jaeger-client` がなく、`pywebpush 2.3` と Twisted 26 は Web Push を壊す。また上流 `pyproject.toml` の上限（`aioapns <4.0`, `prometheus_client <0.8`）が nixpkgs の版と合わない。
+- **対応**: 欠落依存をローカル定義し、`pywebpush`・`Twisted` を pin し、`pyproject.toml` の上限を緩和する。
+- **撤去条件**: nixpkgs または上流で依存関係が解決し、Web Push 配信を確認できたとき。
 
-- 実装: `scripts/update-sygnal.sh:50-61`
-- 理由: Sygnal v0.17.0の署名subkeyが期限切れで、更新証明書がない。
-- 対応: pinned keyの期限切れnoticeだけ許容し、期限切れ署名・失効鍵・fingerprint不一致は拒否する。
-- 撤去条件: upstreamが有効な署名または更新証明書を提供したとき。
-- 導入コミット: `ea694dc` (`refactor: update scripts`)
+### Sygnal の期限切れ署名鍵証明書を限定的に許容する
 
-### Tuwunelのremote mediaを7日で削除する
+- **箇所**: `scripts/update-sygnal.sh`
+- **理由**: Sygnal v0.17.0 の署名 subkey が期限切れで更新証明書がない。
+- **対応**: pinned key の期限切れ notice のみ許容し、期限切れ署名・失効鍵・fingerprint 不一致は拒否する。
+- **撤去条件**: 上流が有効な署名または更新証明書を提供したとき。
 
-- 実装: `guests/tuwunel/configuration.nix:87-91`
-- 理由: 不要なremote mediaの蓄積を防ぐ。
-- 対応: signal処理でbackup時に`media delete-range 7d --older-than`を実行する。
-- 撤去条件: Tuwunelが[自動media retention（#546）](https://github.com/matrix-construct/tuwunel/issues/546)を実装し、外部の定期削除が不要になったとき。
-- 導入コミット: `3003cc4` (`feat(tuwunel): prune remote media`)
-
-## NixOS・build toolへの適応
+### Tuwunel の remote media を 7 日で削除する
 
-### Prosodyの証明書探索先を絶対pathで指定する
+- **箇所**: `guests/tuwunel/configuration.nix`
+- **理由**: 不要な remote media の蓄積を防ぐ必要がある。
+- **対応**: バックアップ前の準備処理で `media delete-range 7d --older-than` を実行する。
+- **撤去条件**: Tuwunel が[自動 media retention（#546）](https://github.com/matrix-construct/tuwunel/issues/546)を実装したとき。
 
-- 実装: `guests/prosody/configuration.nix`の`certificates`
-- 理由: NixOS moduleが設定を`/run/prosody`へ生成し、相対pathの`certs`が存在しない場所を指す。
-- 対応: moduleが用意する`/etc/prosody/certs`を明示する。
-- 撤去条件: upstream moduleが証明書探索先を適切に設定するようになったとき。
+## NixOS・カーネル・ビルド
 
-### update-flake時のkernel config生成で`preUnpack`を無効化する
+### Prosody の証明書探索先を絶対パスで指定する
 
-- 実装: `hosts/{aracha-ovh,mecha-vultr,tencha-conoha}/kernel.nix`の`generatedKernelConfig`
-- 理由: kernelの`preUnpack`が`$dev/lib/modules`を作るが、config生成用derivationには`dev` outputがない。
-- 対応: config生成用derivationでは継承した`preUnpack` hookを空にする。
-- 撤去条件: nixpkgsのhookがconfig-only derivationでも安全になったとき。
-- 導入コミット: `a68578c` (`fix(kernel): skip inherited preUnpack for config generation`)
+- **箇所**: `guests/prosody/configuration.nix`
+- **理由**: NixOS モジュールが設定を `/run/prosody` に生成し、相対パスの `certs` が存在しない場所を指す。
+- **対応**: `/etc/prosody/certs` を明示する。
+- **撤去条件**: 上流モジュールが適切な探索先を設定するようになったとき。
 
-### `linuxManualConfig`へ`CONFIG_MODULES=n`を明示する
+### kernel config 生成で `preUnpack` を無効化する
 
-- 実装: `hosts/{aracha-ovh,mecha-vultr,tencha-conoha}/kernel.nix`
-- 理由: `linuxManualConfig`が`CONFIG_MODULES=n`を解析せず、NixOSがmodule closureを作る。
-- 対応: `config`へ`CONFIG_MODULES = "n"`を明示する。
-- 撤去条件: `linuxManualConfig`が`n`も自動解析するようになったとき。
-- 導入コミット: `8cdf376` (`refactor(kernel): expose CONFIG_MODULES=n to NixOS`)
+- **箇所**: `modules/host/kernel.nix`（`generatedKernelConfig`）
+- **理由**: 継承した `preUnpack` が `$dev/lib/modules` を作るが、config 生成用 derivation には `dev` output がない。
+- **対応**: `preUnpack = ""` で無効化する。
+- **撤去条件**: nixpkgs の hook が config-only derivation でも安全になったとき。
 
-### `CONFIG_MODULES=n`の空のmodule treeをaggregateModulesで扱う
+### `linuxManualConfig` へ `CONFIG_MODULES=n` を明示し、空の module tree を `aggregateModules` で回避する
 
-- 実装: `modules/host/default.nix`
-- 理由: nixpkgs `3a32588`が空の`/lib/modules`を作り、`depmod`へ`.`を渡して失敗する。
-- 対応: module treeが空ならhost overlayで`depmod`をスキップする。
-- 撤去条件: upstreamが空のmodule treeを扱えるようになったとき。
-- 導入コミット: `d6fd809` (`fix: handle empty kernel module tree with CONFIG_MODULES=n`)
+- **箇所**: `modules/host/kernel.nix`, `modules/host/default.nix`
+- **理由**: `linuxManualConfig` が `CONFIG_MODULES=n` を解析せず module closure を生成し、さらに nixpkgs が空の `/lib/modules` に対して `depmod` へ `.` を渡して失敗する。
+- **対応**: `config.CONFIG_MODULES = "n"` を明示し、module tree が空なら `aggregateModules` overlay で `depmod` をスキップする。
+- **撤去条件**: `linuxManualConfig` が `n` を自動解析し、上流が空の module tree を扱えるようになったとき。
 
-### Virtual Swap Space導入までディスクレスzswapの代わりにzramを使う
+### Virtual Swap Space 導入までディスクレス zswap の代わりに zram を使う
 
-- 実装: `modules/host/default.nix`の`zramSwap.enable = true`、`hosts/{aracha-ovh,mecha-vultr,tencha-conoha}/{disko.nix,kernel.nix,kernel.config}`
-- 理由: `CONFIG_SYSVIPC=n`と`CONFIG_DM_CRYPT=n`（`CONFIG_MD=n`）を両立するために`randomEncryption`付きディスクswapを廃止したが、現行カーネルのzswapはバックエンドとなるディスクswapなしで単独動作できない。
-- 対応: zswapを無効化し、`CONFIG_ZRAM=y`（`zstd`）によるメモリ内圧縮swap（zram）を使用する。
-- 撤去条件: LinuxカーネルにVirtual Swap Spaceが正式導入され、ディスクレスzswapへ移行・動作確認できたとき。
+- **箇所**: `modules/host/maintenance.nix`, `modules/host/kernel.nix`
+- **理由**: `CONFIG_SYSVIPC=n` と `CONFIG_DM_CRYPT=n`（`CONFIG_MD=n`）の両立のため `randomEncryption` 付きディスク swap を廃止したが、現行カーネルの zswap はバックエンド swap なしで単独動作できない。
+- **対応**: zswap を無効化し、`CONFIG_ZRAM=y`（`zstd`）のメモリ内圧縮 swap を使う。
+- **撤去条件**: Linux カーネルに Virtual Swap Space が正式導入され、ディスクレス zswap で動作確認できたとき。
 
-### Incus guestの再起動先を現在のNixOS generationへ更新する
+### Incus ゲストの再起動先を現在の NixOS generation へ更新する
 
-- 実装: `modules/guest/default.nix:33-36`
-- 理由: Incus guestでは切り替え後も`/sbin/init`が古いgenerationを指す。
-- 対応: `system.build.installBootLoader`でinit symlinkを更新する。
-- 撤去条件: NixOSがIncus guestのinit symlinkも更新するようになったとき。
-- 導入コミット: `ace68a2` (`fix(guest): update LXC init so rebootsuse the current generation`)
+- **箇所**: `modules/guest/default.nix`
+- **理由**: Incus ゲストでは構成切替後も `/sbin/init` が古い generation を指したままになる。
+- **対応**: `system.build.installBootLoader` で `/sbin/init` symlink を更新する。
+- **撤去条件**: NixOS が Incus ゲストの init symlink を標準で更新するようになったとき。
 
-### eturnal wrapperを`postFixup`で作る
+### eturnal wrapper を `postFixup` で作る
 
-- 実装: `packages/eturnal/package.nix:55-74`
-- 理由: `rebar3Relx`が`postInstall`を上書きする。
-- 対応: runtime `PATH`と`RUNTIME_DIRECTORY`を設定するwrapperを`postFixup`で作る。
-- 撤去条件: `postInstall`を追加できるか、wrapperが不要になったとき。
-- 導入コミット: `3bd3224` (`feat(rtc): replace coturn with eturnal`)
+- **箇所**: `packages/eturnal/package.nix`
+- **理由**: `rebar3Relx` が `postInstall` を上書きする。
+- **対応**: runtime `PATH` と `RUNTIME_DIRECTORY` を設定する wrapper を `postFixup` で作成する。
+- **撤去条件**: `postInstall` を安全に追加できるか wrapper が不要になったとき。
 
-### SOPSで生成するKnot設定を起動時に検証する
+### SOPS で生成する Knot 設定を起動時に検証する
 
-- 実装: `guests/knot/configuration.nix:256-259`
-- 理由: runtime SOPS secretsがあり、build sandboxでは設定を完全に検証できない。
-- 対応: 起動前に`knotc conf-check`を実行する。
-- 撤去条件: secretsを公開せずbuild時に検証できるようになったとき。
-- 導入コミット: `58372fb` (`feat: use DNSSEC and migrate dns server to Knot`)
+- **箇所**: `guests/knot/configuration.nix`
+- **理由**: runtime SOPS シークレットを含むためビルドサンドボックス内で設定を完全検証できない。
+- **対応**: 起動前に `knotc conf-check` を実行する。
+- **撤去条件**: シークレットを公開せずビルド時に検証できるようになったとき。
 
-### nixos-imagesのremoved initrd optionをsmallで回避する
+### `nixos-images` の削除済み initrd オプションを回避する
 
-- 実装: `flake.nix`の`kexecInstaller`と`modules/nixos-images/restore-remote-access.nix`
-- 理由: nixpkgsで削除された`boot.initrd.systemd.enable`を、`nixos-images`がまだ設定する。
-- 対応: upstream moduleを無効化し、remote-access serviceをローカル定義する。nixpkgsはpinしない。
-- 撤去条件: upstream moduleが現行nixpkgsで評価・buildできるようになったとき。
-- 導入コミット: `58e3735` (`fix: keep kexec installer working with unstable-small`)
+- **箇所**: `flake.nix`（`kexecInstaller`）, `modules/nixos-images/restore-remote-access.nix`
+- **理由**: nixpkgs で削除された `boot.initrd.systemd.enable` を `nixos-images` がまだ設定している。
+- **対応**: 上流モジュールを無効化し、remote-access service をローカル定義する。
+- **撤去条件**: 上流モジュールが現行 nixpkgs でビルドできるようになったとき。
 
-## Incus・provider・networkへの適応
+## Incus・ネットワーク・バックアップ
 
-### Incus providerのACL表現差を吸収する
+### Incus provider の ACL 表現差を吸収する
 
-- 実装: `tofu/acls.tf:7-35`
-- 理由: providerが空rule setを`null`に戻し、bridge ACLでは`reject`を使えない。
-- 対応: 空ACLを`null`にし、egress拒否は`drop`にする。
-- 撤去条件: providerが空配列を保持し、bridge ACLで`reject`を使えるとき。
-- 導入コミット: `9f7cace` (`fix(tofu): handle bridge ACL rule behavior`)
+- **箇所**: `tofu/acls.tf`
+- **理由**: provider が空 rule set を `null` に戻し、bridge ACL では `reject` を使えない。
+- **対応**: 空 ACL を `null` にし、egress 拒否は `drop` にする。
+- **撤去条件**: provider が空配列を保持し、bridge ACL で `reject` を使えるようになったとき。
 
-### Incus bridge生成後にjournal receiverを起動する
+### Incus bridge 生成後に journal receiver を起動する
 
-- 実装: `modules/host/default.nix:102-114`
-- 理由: Incusが`incusbr0`を非同期作成し、journal receiverのbindが失敗することがある。
-- 対応: socketを`incusbr0.device`へ依存させ、bridge消失時も停止する。
-- 撤去条件: Incusがbridge起動を同期するか、receiverがbind不要になったとき。
-- 導入コミット: `076ac1b` (`fix: start journal receiver after Incus bridge`)
+- **箇所**: `modules/host/journal.nix`
+- **理由**: Incus が `incusbr0` を非同期作成するため、`systemd-journal-remote` の bind が失敗することがある。
+- **対応**: socket を `incusbr0.device` に依存させ、bridge 消失時も停止する。
+- **撤去条件**: Incus が bridge 起動を同期するか、receiver が bind 不要になったとき。
 
-### 月次R2 backupでbucket確認を省略する
+### 月次 R2 バックアップでバケット確認を省略する
 
-- 実装:
-  - `guests/knot/configuration.nix:309-316`
-  - `guests/prosody/configuration.nix:395-405`
-  - `guests/tuwunel/configuration.nix:253-262`
-- 理由: archive credentialでbucket作成・確認をさせず、既存bucketへuploadする。
-- 対応: `RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true`と`--config /dev/null`を指定して`rclone rcat`を実行する。
-- 撤去条件: rclone/R2の確認処理が権限方針に合うようになったとき。
-- 導入コミット: `d15383e` (`fix: skip R2 bucket creation checks in monthly backups`)
+- **箇所**: `modules/guest/backup.nix`
+- **理由**: アーカイブ用クレデンシャルにバケット作成・確認権限を与えない方針のため。
+- **対応**: `RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true` と `--config /dev/null` を指定して `rclone rcat` を実行する。
+- **撤去条件**: rclone / R2 の確認処理が最小権限方針と両立するようになったとき。
 
-## Prosodyへのdownstream workaround
+## Prosody / Web クライアント
 
-### `http_external_url`を明示する
+### Prosody の `http_external_url` を明示する
 
-- 実装: `guests/prosody/configuration.nix:145-148,184-186`
-- 理由: `net_multiplex`が443を所有し、Prosodyのport managerからactiveなHTTPS serviceが見えないため、`module:http_url()`が`http://disabled.invalid/`を返す。これによりinvite pageのasset URLとfile upload URLが壊れる。
-- 対応: main virtual hostとHTTP file shareにpublic HTTPS URLを明示する。
-- 撤去条件: `net_multiplex`使用時もProsodyが正しいexternal URLを解決できるようになったとき。
-- 導入コミット: `ea8852c` (`fix(prosody): set http_external_url to fix disabled.invalid URLs`)
+- **箇所**: `guests/prosody/configuration.nix`
+- **理由**: `net_multiplex` が 443 を所有すると Prosody の port manager から有効な HTTPS service が見えず、`module:http_url()` が `http://disabled.invalid/` を返して招待ページ・ファイル共有 URL が壊れる。
+- **対応**: main virtual host と HTTP file share に公開 HTTPS URL を明示する。
+- **撤去条件**: `net_multiplex` 使用時も正しい external URL を解決できるようになったとき。
 
-### async-runner fallbackへHSTSを追加する
+### Prosody の async-runner fallback へ HSTS を追加する
 
-- 実装: `guests/prosody/configuration.nix:99-104`
-- 理由: Prosody HTTP serverのasync-runner fallbackは固定されたheader setを書き出し、`mod_http_hsts`が設定したheaderを通常経路と同様にはserializeしない。
-- 対応: upstreamの`server.lua`へ`Strict-Transport-Security`のserialize処理を直接追加する。
-- 撤去条件: upstream fallbackがresponse headerを一般的にserializeするようになったとき。
-- 導入コミット: `3639cb6` (`feat: apply HSTS policy to all HTTPS responses`)
+- **箇所**: `guests/prosody/configuration.nix`
+- **理由**: async-runner fallback が固定ヘッダー集合のみを書き出し、`mod_http_hsts` のヘッダーを通常経路と同様には出力しない。
+- **対応**: `server.lua` へ `Strict-Transport-Security` のシリアライズを直接追加する。
+- **撤去条件**: 上流 fallback がレスポンスヘッダーを一般的にシリアライズするようになったとき。
 
-### S2S direct TLSを443で広告しない
+### XMPP S2S direct TLS を 443 で広告しない
 
-- 実装: `guests/knot/zones/odarah.org.zone:37-41`, `guests/prosody/configuration.nix:223-225`
-- 理由: `net_multiplex`は443のS2S接続でpeer certificateを要求せず、secure S2S authenticationが失敗する。
-- 対応: `_xmpps-server`の443 SRV recordを置かず、direct TLSは5270で広告する。443のclient direct TLSは維持する。
-- 撤去条件: `net_multiplex`経由の443でもS2S peer certificate検証が正しく動くようになったとき。
-- 導入コミット: `b470ae7` (`fix(xmpp): avoid broken s2s TLS multiplexing on port 443`)
+- **箇所**: `guests/knot/zones/odarah.org.zone`, `guests/prosody/configuration.nix`
+- **理由**: `net_multiplex` は 443 の S2S 接続で peer 証明書を要求せず、secure S2S 認証が失敗する。
+- **対応**: `_xmpps-server` の 443 SRV を置かず、direct TLS は 5270 で広告する（443 の C2S direct TLS は維持）。
+- **撤去条件**: `net_multiplex` 経由の 443 でも S2S peer 証明書検証が動作するようになったとき。
 
-## Web clientへのdownstream workaround
+### Cinny の runtime drag style をパッチし、埋め込み Element Call のみ CSP を緩和する
 
-### Cinnyのruntime drag styleをpatchする
+- **箇所**: `guests/nginx/web-clients.nix`, `guests/nginx/Caddyfile`
+- **理由**: Cinny は drag 中に `CSSStyleSheet.insertRule()` でスタイルを注入し、埋め込み Element Call は動的 style element / attribute を生成するため、厳格な CSP と両立しない。
+- **対応**: Cinny は対象 bundle の SHA-256 検証後に `style.textContent` へ書き換え、`/public/element-call/` のみ inline style を許可する別 CSP を適用する。
+- **撤去条件**: Cinny / Element Call がそれぞれ厳格な CSP 下で動作するようになったとき。
 
-- 実装: `guests/nginx/web-clients.nix` の `cinny` ビルド。
-- 理由: Cinnyがdrag中に`CSSStyleSheet.insertRule()`でstyleを注入し、main pageのstrict CSPと両立しない。
-- 対応: 対象bundleのSHA-256を検証してから、style設定を`style.textContent`へ書き換える。
-- 撤去条件: Cinny upstreamがstrict CSPと両立するstyle処理へ変更したとき。Cinny更新時はbundle path、hash、置換対象を再確認する。
-- 導入コミット: `93c7dff` (`feat: harden Cinny style CSP`)
+### Element Call 0.28.x 向けに `livekit` transport を明示する
 
-### 埋め込みElement CallだけCSPを緩和する
+- **箇所**: `guests/tuwunel/configuration.nix`
+- **理由**: Element Call 0.28.x は Tuwunel が自動広告する `m.livekit` ではなく `livekit` type を期待する。
+- **対応**: `well_known.rtc_transports` に `{ type = "livekit"; url = livekitUrl; }` を追加する。
+- **撤去条件**: 利用中の Element Call がすべて 0.29 以降になり、`m.livekit` のみで通話確認できたとき。
 
-- 実装: `guests/nginx/web-clients.nix` の `cinnyCallCsp` と `guests/nginx/Caddyfile` の `/public/element-call/` ルート。
-- 理由: Element Callが動的なstyle elementとstyle attributeを生成するため、Cinny main pageのstrict style policyでは動かない。
-- 対応: `/public/element-call/`だけ別のCSPへ差し替え、inline styleを許可する。
-- 撤去条件: Element Callがinline styleなしで動作するようになったとき。
-- 導入コミット: `93c7dff` (`feat: harden Cinny style CSP`)
+## ハードニング上の互換性緩和
 
-### Element Call 0.28.x向けに`livekit` transportを明示する
+### LXCFS のため Yama `ptrace_scope` を 2 にする
 
-- 実装: `guests/tuwunel/configuration.nix` の `well_known.rtc_transports`
-- 理由: Element Call 0.28.1/0.28.2は、Tuwunelが`[global.livekit]`から自動広告する`m.livekit` transportではなく`livekit` typeを期待する。
-- 対応: `well_known.rtc_transports`に`{ type = "livekit"; url = livekitUrl; }`を追加する。
-- 撤去条件: 利用しているElement Callがすべて0.29以降へ更新され、`m.livekit` transportのみで通話できることを確認したとき。
-- 導入コミット: `504218c` (`feat(rtc): switch to Tuwunel native LiveKit mode`)
+- **箇所**: `modules/host/hardening.nix`
+- **理由**: `kernel.yama.ptrace_scope=3` では LXCFS が動作しない。
+- **対応**: `2` に留める。
+- **撤去条件**: LXCFS が scope 3 で動作するか、LXCFS を使わなくなったとき。
 
-## Security hardening上の互換性緩和
+### Sygnal で `MemoryDenyWriteExecute` を無効にする
 
-### LXCFSのためYama ptrace scopeを2にする
+- **箇所**: `guests/sygnal/configuration.nix`
+- **理由**: Python CFFI が実行可能メモリを必要とし、`MemoryDenyWriteExecute=true` では起動できない。
+- **対応**: `sygnal.service` のみ設定しない。
+- **撤去条件**: Sygnal の依存が実行可能メモリを必要としなくなったとき。
 
-- 実装: `hosts/{aracha-ovh,mecha-vultr,tencha-conoha}/hardening.nix:30`
-- 理由: `kernel.yama.ptrace_scope=3`ではLXCFSが動作しない。
-- 対応: hostのptrace scopeを`2`にする。
-- 撤去条件: LXCFSがscope 3で動くようになるか、LXCFSを使用しなくなったとき。
-- 導入コミット: `8841122` (`fix: yama.ptrace_scope=2 for LXCFS`)
+### Incus ゲストの `console-getty` を無効化する
 
-### Sygnalでは`MemoryDenyWriteExecute`を有効にしない
-
-- 実装: `guests/sygnal/configuration.nix`の`sygnal.service` hardening設定
-- 理由: Python CFFIが実行可能memoryを必要とし、`MemoryDenyWriteExecute=true`ではSygnalが動かない。
-- 対応: 他のserviceで使用している`MemoryDenyWriteExecute`をSygnal serviceには設定しない。
-- 撤去条件: Sygnalの依存が実行可能memoryを必要としなくなったとき。
-- 導入コミット: `460f984` (`fix(sygnal): allow CFFI executable memory`)
-
-### Incus guestのconsole-gettyを無効化する
-
-- 実装: `modules/guest/default.nix:31-32`
-- 理由: guestは`incus exec`で管理し、利用可能な`/dev/console`がない。
-- 対応: `console-getty.service`を無効化する。
-- 撤去条件: Incus guestへ利用可能なconsoleを提供する構成へ変更したとき。
-- 導入コミット: `789f4db` (`fix: disable console-getty in incus guests`)
-
-## 対象外のdownstream変更
-
-次はlocal patchまたは特殊設定だが、現在はワークアラウンドではなく依存宣言・構成上の選択・security policy・機能追加として扱う。
-
-- `hosts/{aracha-ovh,mecha-vultr,tencha-conoha}/kernel.nix`のClang 22指定と`KMALLOC_PARTITION_TYPED` — Linux 7.2のtyped kmalloc hardeningを有効にするためのtoolchain・security policy
-- `packages/matrix-bot/package.nix`の`aws-lc` build input — nixpkgsのRust build hookがsystem AWS-LCを使う構成で必要な、正当な依存宣言
-- `flake.nix`のkexec installerにおけるZFS無効化 — installerに不要な機能・依存を含めない選択。原因だったZFS 2.4.4のbuild問題はnixpkgs [#578710](https://github.com/NixOS/nixpkgs/pull/578710)で修正済み（ZFSを再有効化したinstallerのbuildは未検証）
-- `guests/prosody/invites/patches/`のinvite page向けCSP、cache、Referrer-Policy追加
-- Prosody HTTP logからquery stringを除くpatch
-- ProsodyのOpenBSD client表示、独自invite HTML
-- web clientのinline scriptのCSP hash生成と一般的なCSP hardening
-
-## 撤去済み
-
-次のworkaroundは現行構成から撤去済み。
-
-- Tuwunel 2.1.0の上流flakeビルドと評価時Rust manifestのCachix配布 — nixpkgsの`matrix-tuwunel`が2.1.0（`oidc`・`livekit`等の必要feature有効、`rustPlatform.buildRustPackage` + `cargoHash`構成）へ更新されたため撤去。
-- ゲスト通話ルームの参加状態はstate event互換を維持する — ゲスト通話を`meet.odarah.org`（LiveKit Meet）へ移行し、`tuwunel-guest` / `guest.matrix.odarah.org`を廃止したため撤去。
-- Sableの検索辞書を同一オリジンから配信する — v26.11.5で上流がJieba辞書のダウンロードを廃止し、システムの単語分割へ移行したため撤去。
-- Sable 2.3.9のCargo vendor hash補正 — v26.11.0への更新に伴い、2.3.9限定のoverrideを撤去。sable v26.11でビルドを確認。
-
-- nginxへの手書きhairpin DNAT/masquerade — Incus生成DNATをトレースで確認し、Tuwunelから手書きルールを両方迂回した新規HTTPS接続が成功（2026-11-11 JST、Sygnal・guest Tuwunelは未検証）
-
-- Sygnal closure内のAnyIOテスト無効化 — nixpkgs更新でAnyIO 4.15.1のテストが通ることを確認
-- Tuwunel 1.9.1のdirect buildとthumbnail test無効化 — `2840052` (`Revert Tuwunel direct-build workarounds`)
-- sops-nixをGo 1.26でbuildするoverride — `aeae177` (`Revert "feat: workaround, use Go 1.26 builder for sops-nix"`)
-- Sygnalのsentry-sdk test無効化 — `c320b3a` (`Revert "fix: workaround, disable sentry-sdk test"`)
-- Sygnalのpy-vapid test無効化 — `b3b27f8` (`Revert "fix: workaround, provide pytest and skip tests for py-vapid"`)
-- Incus IPv4 filteringを使わない — `a7f87df` (`fix(incus): re-enable ipv4 filtering`)
+- **箇所**: `modules/guest/default.nix`
+- **理由**: ゲストは `incus exec` で管理し、利用可能な `/dev/console` がない。
+- **対応**: `console-getty.service` を無効化する。
+- **撤去条件**: Incus ゲストへ利用可能な console を提供する構成へ変更したとき。

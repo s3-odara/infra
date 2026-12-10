@@ -9,8 +9,7 @@ page_file=$work_directory/page.json
 violations_file=$work_directory/violations.jsonl
 : >"$violations_file"
 
-api_key=$(SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt sops decrypt \
-  --extract '["ct_search_api_key"]' "$CT_MONITOR_SECRET_FILE")
+api_key=$(<"$CREDENTIALS_DIRECTORY/ct-search-api-key")
 printf 'Authorization: Bearer %s\n' "$api_key" >"$auth_header"
 unset api_key
 
@@ -27,7 +26,7 @@ while true; do
   curl --silent --show-error --fail --max-time 30 \
     --header "@$auth_header" \
     --get 'https://api.certspotter.com/v1/issuances' \
-    --data-urlencode 'domain=odarah.org' \
+    --data-urlencode "domain=$CT_MONITOR_DOMAIN" \
     --data-urlencode 'include_subdomains=true' \
     --data-urlencode 'match_wildcards=true' \
     --data-urlencode 'expand=dns_names' \
@@ -95,12 +94,10 @@ if [[ -s $violations_file ]]; then
   echo "Unexpected Certificate Transparency issuance(s):" >&2
   cat "$violations_file" >&2
 
-  topic=$(SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt sops decrypt \
-    --extract '["ntfy_topic"]' "$CT_MONITOR_SECRET_FILE")
   notify-ntfy \
-    --topic-file <(printf '%s\n' "$topic") \
+    --topic-file "$CREDENTIALS_DIRECTORY/ntfy-topic" \
     --title "Certificate Transparency warning: $(hostname --short)" \
-    -- 'odarah.orgで想定外の証明書発行を検出しました。'
+    -- "Unexpected certificate issuance detected for $CT_MONITOR_DOMAIN."
   exit 0
 fi
 

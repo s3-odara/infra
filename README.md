@@ -1,46 +1,33 @@
 # infra
 
-NixOSホストにIncusゲストを作り、各ゲストへNixOS構成を適用する。
+NixOS ホスト上に Incus コンテナゲストを構築し、各ゲストへ NixOS 構成を適用するインフラ定義リポジトリ。
 
 ```text
-hosts/       ホストのNixOS構成
-guests/      ゲストのNixOS構成
-tofu/        Incusのnetwork、instance、ACL、forward、storage
-cloudflare/  R2バックアップのBucket LockとLifecycle
-secrets/     SOPS暗号文
-scripts/     justから呼ぶ処理
+topology.json  ネットワーク・ホスト・ゲスト配置の正本（SSOT）
+hosts/         ホスト固有の NixOS 構成・カーネル設定
+guests/        ゲストごとの NixOS 構成
+modules/       ホスト・ゲスト共通モジュールおよび機能別モジュール
+packages/      カスタムパッケージ（overlay 経由で pkgs.infra.* として提供）
+tofu/          Incus リソース（network / profile / instance / ACL / forward / storage）
+cloudflare/    R2 月次アーカイブの Bucket Lock / Lifecycle
+github/        GitHub リポジトリ設定・ルールセット・環境
+secrets/       SOPS 暗号文（ホスト・ゲスト・GitHub App）
+scripts/       just および CI から呼ぶ補助スクリプト
 ```
 
-## デプロイ
-
-Incusホストのリポジトリrootで実行する。
+## 基本コマンド
 
 ```bash
-just check
-just apply-tofu
-# 必要なsecretを準備してから
-just upgrade-guests
-```
-
-`just check`はNix、ホストごとのOpenTofu構成、シェル構文を静的に検証する。
-
-`just apply-tofu`でOpenTofuが表示する実環境との差分を確認して適用し、secret準備後に`just upgrade-guests`でGitHub mainの同一snapshotから暗号文とNixOS構成を適用する。
-
-個別のguestやhostも更新できる。
-
-```bash
-just apply-tofu
-just upgrade-guests prosody
-just upgrade-host
-just help
+just check              # Nix / OpenTofu / Shell / .sops.yaml の静的検証
+just apply-tofu         # Incus リソースの適用（ホスト上で doas 実行）
+just upgrade-guests     # GitHub main の同一スナップショットから全ゲストを適用
+just upgrade-host       # GitHub main からホストを適用
+just help               # 全タスク一覧
 ```
 
 ## ドキュメント
 
-- [構成とホスト・ゲストの追加](docs/architecture.md)
-- [IPv6実装方針](docs/ipv6.md)
-- [初回導入](docs/installation.md)
-- [運用と復旧](docs/operations.md)
-- [ログ・稼働情報の収集対象](docs/log-collection.md)
-- [シークレット管理](docs/secrets.md)
-- [低メモリ環境へのデプロイ](docs/low-memory-deployment.md)
+- [設計とアーキテクチャ](docs/architecture.md) — SSOT の依存関係、権限・ビルド境界、Incus ACL 設計、IPv6 方針
+- [シークレット管理](docs/secrets.md) — SOPS / YubiKey / age 鍵の運用と必須キー一覧
+- [導入と運用](docs/operations.md) — 初回導入、低メモリ転送、外部依存状態、手動初期化手順
+- [ワークアラウンド一覧](docs/workarounds.md) — 現行の回避策と撤去条件

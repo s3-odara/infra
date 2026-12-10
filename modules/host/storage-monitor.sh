@@ -36,10 +36,8 @@ done < <(incus list --project "$project" --format csv --columns n)
 
 ((${#alerts[@]})) || exit 0
 
-topic=$(SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt sops decrypt \
-  --extract '["ntfy_topic"]' "$STORAGE_MONITOR_SECRET_FILE")
 printf -v message '%s\n' "${alerts[@]}"
 notify-ntfy \
-  --topic-file <(printf '%s\n' "$topic") \
+  --topic-file "$CREDENTIALS_DIRECTORY/ntfy-topic" \
   --title "Storage usage warning: $(hostname --short)" \
   -- "$message"

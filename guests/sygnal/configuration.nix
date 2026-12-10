@@ -1,16 +1,17 @@
 {
   config,
-  configurationName,
   lib,
   pkgs,
   ...
 }:
 
 let
-  privateAddress = "10.77.3.16";
+  topology = import ../../modules/topology.nix;
+  systemdHardening = import ../../modules/systemd-hardening.nix;
+  privateAddress = topology.guestAddress "sygnal";
   nonPublicIPv4 = import ../../modules/guest/non-public-ipv4.nix;
   pushClientConfig = builtins.fromJSON (builtins.readFile ../../packages/sygnal/client-config.json);
-  sygnal = pkgs.callPackage ../../packages/sygnal/package.nix { };
+  sygnal = pkgs.infra.sygnal;
   yaml = pkgs.formats.yaml { };
   sygnalConfig = yaml.generate "sygnal.yaml" {
     http = {
@@ -81,10 +82,6 @@ in
     }
   ];
 
-  networking.hostName = configurationName;
-  networking.useDHCP = true;
-  networking.firewall.enable = false;
-
   networking.nftables = {
     enable = true;
     flushRuleset = false;
@@ -105,8 +102,8 @@ in
           ct direction reply counter accept
           # ExecStartPost probes the service through its private listen address.
           ip daddr ${privateAddress} tcp dport 5000 counter accept
-          ip daddr 10.77.3.1 udp dport 53 counter accept
-          ip daddr 10.77.3.1 tcp dport 53 counter accept
+          ip daddr ${topology.gateway_ipv4} udp dport 53 counter accept
+          ip daddr ${topology.gateway_ipv4} tcp dport 53 counter accept
           ip daddr @non_public_ipv4 counter reject with icmpx type admin-prohibited
           # Push providers use changing public addresses. Keep the application
           # hostname allowlist, and permit only IPv4 HTTPS at the network layer.
@@ -138,7 +135,7 @@ in
       "nftables.service"
       "sops-nix.service"
     ];
-    serviceConfig = {
+    serviceConfig = systemdHardening.service // {
       User = "sygnal";
       Group = "sygnal";
       StateDirectory = "sygnal";
@@ -181,34 +178,10 @@ in
       '';
       Restart = "on-failure";
       RestartSec = "5s";
-      UMask = "0077";
-
-      CapabilityBoundingSet = "";
-      LockPersonality = true;
-      NoNewPrivileges = true;
-      PrivateDevices = true;
+      MemoryDenyWriteExecute = false;
       PrivateMounts = true;
-      PrivateTmp = true;
       ProcSubset = "pid";
-      ProtectClock = true;
-      ProtectControlGroups = true;
-      ProtectHome = true;
-      ProtectHostname = true;
-      ProtectKernelLogs = true;
-      ProtectKernelModules = true;
-      ProtectKernelTunables = true;
-      ProtectProc = "invisible";
-      ProtectSystem = "strict";
       ReadWritePaths = [ "/var/lib/sygnal" ];
-      RestrictAddressFamilies = [
-        "AF_INET"
-        "AF_INET6"
-        "AF_UNIX"
-      ];
-      RestrictNamespaces = true;
-      RestrictRealtime = true;
-      RestrictSUIDSGID = true;
-      SystemCallArchitectures = "native";
       SystemCallFilter = [
         "@system-service"
         "~@privileged"
@@ -223,6 +196,4 @@ in
     mode = "0400";
     restartUnits = [ "sygnal.service" ];
   };
-
-  system.stateVersion = "26.05";
 }

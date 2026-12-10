@@ -1,7 +1,12 @@
-{ hasSecrets }:
-{ lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
+  hasSecrets = config.infra.host.secrets.enable;
   # Hosts lock root and restrict SSH to `me`, so any session with a login UID
   # set (auid != unset) represents a logged-in user rather than a daemon.
   loggedIn = "-F auid!=unset";

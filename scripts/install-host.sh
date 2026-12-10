@@ -11,14 +11,15 @@ fail() {
 configuration=$1
 target=$2
 
-if [[ ! $configuration =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] ||
-  ((${#configuration} > 63)); then
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+repo_root=$(cd -- "$script_dir/.." && pwd -P)
+# shellcheck source=scripts/lib.sh
+source "$script_dir/lib.sh"
+
+infra_is_dns_label "$configuration" ||
   fail "configuration must use at most 63 lowercase letters, digits, and internal hyphens"
-fi
 
 [[ $target == *@* ]] || fail "target must have the form user@target-address"
-
-repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 
 [[ -f "$repo_root/hosts/$configuration/configuration.nix" ]] ||
   fail "host configuration not found: $configuration"

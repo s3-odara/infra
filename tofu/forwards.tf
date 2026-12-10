@@ -1,6 +1,6 @@
 locals {
   public_ports = flatten([
-    for guest_name, guest in var.guests : [
+    for guest_name, guest in local.guests : [
       for port in guest.public_ports : {
         guest          = guest_name
         protocol       = port.protocol
@@ -14,7 +14,7 @@ locals {
 resource "incus_network_forward" "public" {
   project        = "default"
   network        = incus_network.incusbr0.name
-  listen_address = var.public_ipv4
+  listen_address = local.public_ipv4
 
   ports = [
     for port in local.public_ports : {

@@ -1,0 +1,55 @@
+{ lib, ... }:
+
+let
+  maintenanceSchedule = import ./maintenance-schedule.nix;
+in
+{
+  imports = [ ./cachix.nix ];
+
+  # Keep users, Nix channels, and /tmp strictly declarative.
+  users.mutableUsers = false;
+  users.allowNoPasswordLogin = true;
+  nix.channel.enable = false;
+  boot.tmp.cleanOnBoot = true;
+
+  nix.settings = {
+    experimental-features = [
+      "nix-command"
+      "flakes"
+    ];
+    # Fetch even trivial system derivations from caches; never build on hosts or guests.
+    always-allow-substitutes = true;
+    auto-optimise-store = true;
+    max-jobs = 0;
+  };
+
+  nix.gc = {
+    automatic = true;
+    dates = maintenanceSchedule.daily.nixGc.calendar;
+    randomizedDelaySec = maintenanceSchedule.daily.nixGc.delay;
+    persistent = false;
+    options = "--delete-older-than 3d";
+  };
+  systemd.timers.nix-gc.timerConfig = {
+    FixedRandomDelay = true;
+    AccuracySec = "1s";
+  };
+
+  systemd.timers.nixos-upgrade.timerConfig.AccuracySec = "1s";
+
+  services.fstrim.enable = false;
+  systemd.timers.logrotate.timerConfig = {
+    Persistent = false;
+    RandomizedDelaySec = "1h";
+    FixedRandomDelay = true;
+    AccuracySec = "1s";
+  };
+
+  services.journald.settings.Journal = {
+    SystemMaxUse = "200M";
+    MaxFileSec = "1day";
+    MaxRetentionSec = "14day";
+  };
+
+  system.stateVersion = lib.mkDefault "26.05";
+}

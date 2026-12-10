@@ -1,8 +1,59 @@
+locals {
+  # Any guest listed as a source in another guest's private_ports is allowed
+  # to initiate egress to that destination automatically. allowed_egress_peers
+  # in topology.json only needs to list non-private_ports internal targets
+  # (e.g. knot DNS on public_ports or public-HTTPS hairpin targets).
+  inferred_egress_peers = {
+    for name in keys(local.guests) : name => distinct([
+      for target_name, target in local.guests : target_name
+      if anytrue([for port in target.private_ports : port.source == name])
+    ])
+  }
+
+  # Incus evaluates network ACL rules by action precedence (drop > reject > allow),
+  # so a broad drop cannot be overridden by a narrower allow in the same ACL.
+  # Compute the exact complement ranges of allowed bridge host IDs (gateway .1
+  # plus inferred and declared egress peers) across the /24 bridge automatically.
+  guest_allowed_bridge_ids = {
+    for name, guest in local.guests : name => [
+      for s in sort(distinct([
+        for id in concat(
+          [1],
+          [
+            for peer in concat(guest.allowed_egress_peers, local.inferred_egress_peers[name]) :
+            local.guests[peer].host_id if contains(keys(local.guests), peer)
+          ],
+        ) : format("%03d", id)
+      ])) : tonumber(s)
+    ]
+  }
+
+  guest_bridge_denied_egress = {
+    for name, allowed_ids in local.guest_allowed_bridge_ids : name => [
+      for idx in range(length(allowed_ids) + 1) : (
+        (idx == 0 ? 0 : allowed_ids[idx - 1] + 1) == (idx == length(allowed_ids) ? 255 : allowed_ids[idx] - 1)
+        ? cidrhost(local.network_ipv4, idx == 0 ? 0 : allowed_ids[idx - 1] + 1)
+        : "${cidrhost(local.network_ipv4, idx == 0 ? 0 : allowed_ids[idx - 1] + 1)}-${cidrhost(local.network_ipv4, idx == length(allowed_ids) ? 255 : allowed_ids[idx] - 1)}"
+      )
+      if(idx == 0 ? 0 : allowed_ids[idx - 1] + 1) <= (idx == length(allowed_ids) ? 255 : allowed_ids[idx] - 1)
+    ]
+  }
+}
+
 resource "incus_network_acl" "guest" {
-  for_each = var.guests
+  for_each = local.guests
 
   project = incus_project.user.name
   name    = each.key
+
+  lifecycle {
+    precondition {
+      condition = alltrue([
+        for peer in each.value.allowed_egress_peers : contains(keys(local.all_guests), peer)
+      ])
+      error_message = "${each.key}.allowed_egress_peers contains an unknown guest name."
+    }
+  }
 
   # Provider reads an empty rule set back as null.
   ingress = length(each.value.public_ports) + length(each.value.private_ports) > 0 ? concat(
@@ -10,7 +61,7 @@ resource "incus_network_acl" "guest" {
       for port in each.value.public_ports : {
         action           = "allow"
         protocol         = port.protocol
-        destination_port = port.port
+        destination_port = tostring(port.port)
         state            = "enabled"
       }
     ],
@@ -18,8 +69,8 @@ resource "incus_network_acl" "guest" {
       for port in each.value.private_ports : {
         action           = "allow"
         protocol         = port.protocol
-        source           = port.source == "network" ? cidrsubnet(var.network_ipv4, 0, 0) : port.source
-        destination_port = port.port
+        source           = contains(keys(local.all_guests), port.source) ? "${local.all_guests[port.source].ipv4}/32" : port.source
+        destination_port = tostring(port.port)
         state            = "enabled"
       }
     ],
@@ -28,7 +79,11 @@ resource "incus_network_acl" "guest" {
   # Bridge ACL egress cannot use nftables reject.
   # Guests have no reason to contact IPv4 link-local/metadata endpoints.
   egress = [
-    for destination in distinct(concat(["169.254.0.0/16"], each.value.denied_egress)) : {
+    for destination in distinct(concat(
+      ["169.254.0.0/16"],
+      local.guest_bridge_denied_egress[each.key],
+      each.value.extra_denied_egress,
+      )) : {
       action      = "drop"
       destination = destination
       state       = "enabled"

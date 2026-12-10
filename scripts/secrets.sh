@@ -2,9 +2,11 @@
 set -euo pipefail
 umask 077
 
-admin_pgp_fingerprint=B3531E573A6676E8A92060B3879D4D00108D4015
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 repo_root=$(cd -- "$script_dir/.." && pwd -P)
+# shellcheck source=scripts/lib.sh
+source "$script_dir/lib.sh"
+admin_pgp_fingerprint=$INFRA_ADMIN_PGP_FINGERPRINT
 target=
 workdir=
 remote_key=
@@ -177,18 +179,12 @@ main() {
   command=$1
   subject=$2
   case $command in init | restore) ;; *) fail "unknown command: $command" ;; esac
-  if [[ ! $subject =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] ||
-    ((${#subject} > 63)); then
-    fail "invalid guest name: $subject"
-  fi
+  infra_is_dns_label "$subject" || fail "invalid guest name: $subject"
 
   ensure_tools
   host=$(host_command uname -n) || fail "cannot determine the Incus host name"
   host=${host%%.*}
-  if [[ ! $host =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] ||
-    ((${#host} > 63)); then
-    fail "invalid Incus host name: $host"
-  fi
+  infra_is_dns_label "$host" || fail "invalid Incus host name: $host"
 
   if [[ $subject == host ]]; then
     namespace="$repo_root/secrets/hosts/$host"

@@ -4,6 +4,10 @@ resource "incus_profile" "default" {
   description = "Default restricted-user profile"
 
   config = {
+    "boot.autostart"          = "true"
+    "security.nesting"        = "false"
+    "security.idmap.isolated" = "true"
+    "limits.processes"        = "1024"
     "security.syscalls.deny" = join("\n", [
       "perf_event_open errno 1",
       "io_setup errno 1",

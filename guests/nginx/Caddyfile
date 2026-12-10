@@ -139,7 +139,7 @@ https://matrix.odarah.org:8447 {
 
 		@openid path /.well-known/openid-configuration
 		handle @openid {
-			reverse_proxy 10.77.3.14:8008 {
+			reverse_proxy @TUWUNEL_ADDRESS@:8008 {
 				import matrix_proxy 60s
 			}
 		}
@@ -157,7 +157,7 @@ https://matrix.odarah.org:8447 {
 			request_body {
 				max_size 1073741824
 			}
-			reverse_proxy 10.77.3.14:8008 {
+			reverse_proxy @TUWUNEL_ADDRESS@:8008 {
 				import matrix_proxy 60s
 			}
 		}
@@ -183,19 +183,6 @@ https://matrix.odarah.org:8447 {
 
 		@livekit_webhook path /_tuwunel/livekit/webhook
 		handle @livekit_webhook {
-			# The source IP comes from Nginx's PROXY protocol header.
-			@livekit_webhook_allowed {
-				remote_ip 10.77.3.15
-				method POST
-			}
-			handle @livekit_webhook_allowed {
-				request_body {
-					max_size 1048576
-				}
-				reverse_proxy 10.77.3.14:8008 {
-					import matrix_proxy 60s
-				}
-			}
 			respond 404
 		}
 
@@ -213,13 +200,13 @@ https://matrix.odarah.org:8447 {
 			request_body {
 				max_size 16777216
 			}
-			reverse_proxy @matrix_sync 10.77.3.14:8008 {
+			reverse_proxy @matrix_sync @TUWUNEL_ADDRESS@:8008 {
 				import matrix_proxy 120s
 			}
-			reverse_proxy @sliding_sync 10.77.3.14:8008 {
+			reverse_proxy @sliding_sync @TUWUNEL_ADDRESS@:8008 {
 				import matrix_proxy 120s
 			}
-			reverse_proxy 10.77.3.14:8008 {
+			reverse_proxy @TUWUNEL_ADDRESS@:8008 {
 				import matrix_proxy 60s
 			}
 		}
@@ -253,7 +240,7 @@ https://meet.odarah.org:8447 {
 			request_body {
 				max_size 8192
 			}
-			reverse_proxy 10.77.3.14:8081 {
+			reverse_proxy @TUWUNEL_ADDRESS@:8081 {
 				transport http {
 					dial_timeout 5s
 					response_header_timeout 15s
@@ -467,7 +454,7 @@ https://push.matrix.odarah.org:8447 {
 	route {
 		# The source IP comes from Nginx's PROXY protocol header.
 		@push_allowed {
-			remote_ip 10.77.3.14
+			remote_ip @TUWUNEL_ADDRESS@
 			method POST
 			path /_matrix/push/v1/notify
 		}
@@ -495,7 +482,7 @@ https://push.matrix.odarah.org:8447 {
 			request_body {
 				max_size 1048576
 			}
-			reverse_proxy 10.77.3.16:5000 {
+			reverse_proxy @SYGNAL_ADDRESS@:5000 {
 				import upstream_response_timeout 60s
 				header_up Host {http.request.host}
 				header_up X-Forwarded-For {http.request.remote.host}
@@ -528,7 +515,7 @@ https://dav.odarah.org:8447 {
 		request_body {
 			max_size 100000000
 		}
-		reverse_proxy 10.77.3.18:5232 {
+		reverse_proxy @RADICALE_ADDRESS@:5232 {
 			import upstream_response_timeout 60s
 			header_up Host {http.request.host}
 			header_up X-Forwarded-Host {http.request.host}
@@ -547,7 +534,7 @@ https://rtc.matrix.odarah.org:8447 {
 	import security_deny
 
 	route {
-		reverse_proxy 10.77.3.15:7880 {
+		reverse_proxy @RTC_ADDRESS@:7880 {
 			header_up Host {http.request.host}
 			header_up X-Forwarded-For {http.request.remote.host}
 			header_up X-Forwarded-Proto https

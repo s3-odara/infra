@@ -1,14 +1,13 @@
 {
   config,
-  configurationName,
   lib,
   pkgs,
-  sable-unwrapped,
   ...
 }:
 
 let
-  notifyNtfy = pkgs.callPackage ../../packages/notify-ntfy/package.nix { };
+  certificates = import ../../modules/certificates.nix { inherit lib; };
+  topology = import ../../modules/topology.nix;
   odarahHost = "odarah.org";
   matrixHost = "matrix.odarah.org";
   cinnyHost = "cinny.matrix.odarah.org";
@@ -18,19 +17,11 @@ let
   sableHost = "sable.matrix.odarah.org";
   pushHost = "push.matrix.odarah.org";
   davHost = "dav.odarah.org";
-  acmeDnsEnvironment = pkgs.writeText "acme-rfc2136.env" ''
-    DNSUPDATE_NAMESERVER=10.77.3.11:53
-    DNSUPDATE_TSIG_KEY=nginx.
-    DNSUPDATE_TSIG_ALGORITHM=hmac-sha256.
-    DNSUPDATE_TTL=60
-    DNSUPDATE_SEQUENCE_INTERVAL=2
-    DNSUPDATE_ZONES=_acme-challenge.odarah.org.
-  '';
-  prosodyAddress = "10.77.3.10";
-  tuwunelAddress = "10.77.3.14";
-  rtcAddress = "10.77.3.15";
-  sygnalAddress = "10.77.3.16";
-  radicaleAddress = "10.77.3.18";
+  prosodyAddress = topology.guestAddress "prosody";
+  tuwunelAddress = topology.guestAddress "tuwunel";
+  rtcAddress = topology.guestAddress "rtc";
+  sygnalAddress = topology.guestAddress "sygnal";
+  radicaleAddress = topology.guestAddress "radicale";
   oidcRoot = pkgs.linkFarm "oidc-root" [
     {
       name = "tuwunel-oidc.css";
@@ -53,11 +44,11 @@ let
   webClients = import ./web-clients.nix {
     inherit
       pkgs
-      sable-unwrapped
       matrixHost
       rtcHost
       pushHost
       ;
+    sable-unwrapped = pkgs.infra.sable-unwrapped;
   };
 
   caddyPackage = pkgs.caddy.withPlugins {
@@ -80,7 +71,11 @@ let
       --subst-var-by CINNY_CALL_CSP "$(<${webClients.cspPolicies}/cinny-call.csp)" \
       --subst-var-by ELEMENT_CSP "$(<${webClients.cspPolicies}/element.csp)" \
       --subst-var-by ELEMENT_EMBEDDED_CALL_CSP "$(<${webClients.cspPolicies}/element-embedded-call.csp)" \
-      --subst-var-by MEET_CSP "$(<${webClients.cspPolicies}/meet.csp)"
+      --subst-var-by MEET_CSP "$(<${webClients.cspPolicies}/meet.csp)" \
+      --subst-var-by TUWUNEL_ADDRESS ${lib.escapeShellArg tuwunelAddress} \
+      --subst-var-by RTC_ADDRESS ${lib.escapeShellArg rtcAddress} \
+      --subst-var-by SYGNAL_ADDRESS ${lib.escapeShellArg sygnalAddress} \
+      --subst-var-by RADICALE_ADDRESS ${lib.escapeShellArg radicaleAddress}
   '';
   caddyRuntimeConfig =
     pkgs.runCommand "caddy-runtime.json" { nativeBuildInputs = [ caddyPackage ]; }
@@ -95,54 +90,12 @@ in
     inherit caddyConfig caddyRuntimeConfig;
   };
 
-  networking.hostName = configurationName;
-  networking.useDHCP = true;
-  networking.firewall.enable = false;
-
-  security.acme = {
-    acceptTerms = true;
-    defaults.email = "hostmaster@s3-odara.net";
-    certs.${matrixHost} = {
-      webroot = null;
-      dnsProvider = "rfc2136";
-      environmentFile = acmeDnsEnvironment;
-      credentialFiles.DNSUPDATE_TSIG_SECRET_FILE = config.sops.secrets.nginx_tsig_secret.path;
-      extraDomainNames = [
-        odarahHost
-        cinnyHost
-        elementHost
-        meetHost
-        rtcHost
-        sableHost
-        pushHost
-        davHost
-      ];
-      profile = "shortlived";
-      extraLegoRenewFlags = [ "--reuse-key" ];
-      group = "caddy";
-      reloadServices = [ "caddy.service" ];
-      renewInterval = "*-*-* 00,06,12,18:00:00";
-      renewJitter = "1h";
-    };
-  };
-
-  systemd.timers."acme-renew-${matrixHost}".timerConfig.AccuracySec = lib.mkForce "1s";
-  systemd.services."acme-order-renew-${matrixHost}" = {
-    serviceConfig = {
-      Restart = "on-failure";
-      RestartSteps = 4;
-      RestartMaxDelaySec = "6h";
-      LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
-      ExecStopPost = pkgs.writeShellScript "notify-acme-failure" ''
-        if [ "$SERVICE_RESULT" != "success" ]; then
-          ${notifyNtfy}/bin/notify-ntfy \
-            --topic-file "$CREDENTIALS_DIRECTORY/ntfy-topic" \
-            -- 'nginx のTLS証明書更新が失敗しました。' || true
-        fi
-      '';
-    };
-
-    unitConfig.StartLimitIntervalSec = 0;
+  infra.guest.acme = {
+    enable = true;
+    inherit (certificates.profiles.nginx) domain extraDomainNames;
+    group = "caddy";
+    reloadServices = [ "caddy.service" ];
+    serviceLabel = "nginx";
   };
 
   networking.nftables = {
@@ -319,11 +272,4 @@ in
       }
     '';
   };
-
-  sops.secrets = {
-    nginx_tsig_secret = { };
-    ntfy_topic = { };
-  };
-
-  system.stateVersion = "26.05";
 }

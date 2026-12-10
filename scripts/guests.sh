@@ -2,6 +2,8 @@
 set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# shellcheck source=scripts/lib.sh
+source "$script_dir/lib.sh"
 host=$(uname -n)
 host=${host%%.*}
 
@@ -20,15 +22,6 @@ wait_for_guest() {
   fail "timed out waiting for $guest"
 }
 
-copy_secrets() {
-  local guest=$1
-  local ciphertext="$main_source/secrets/guests/$host/$guest/secrets.sops.yaml"
-  [[ -e $ciphertext ]] || return 0
-  [[ -f $ciphertext ]] || fail "encrypted secrets path is not a file for $guest"
-  incus exec -T "$guest" -- sh -c "$(<"$script_dir/install-guest-ciphertext.sh")" \
-    <"$ciphertext" || fail "failed to copy encrypted secrets into $guest"
-}
-
 if (($# == 0)); then
   if ! guest_list=$(incus list --format csv --columns n); then
     fail "could not enumerate Incus guests"
@@ -40,12 +33,7 @@ else
 fi
 ((${#guests[@]} > 0)) || fail "no guests found"
 
-source_info=$(nix flake prefetch --refresh --json github:s3-odara/infra/main)
-main_commit=$(jq -er '.locked.rev | select(type == "string")' <<<"$source_info")
-main_source=$(jq -er '.storePath | select(type == "string")' <<<"$source_info")
-[[ $main_commit =~ ^[0-9a-f]{40}$ ]] || fail "could not resolve GitHub main commit"
-[[ $main_source == /nix/store/* && -d $main_source ]] ||
-  fail "GitHub main snapshot path is invalid"
+infra_prefetch_github_main || fail "failed to prefetch GitHub main snapshot"
 echo "Using GitHub main commit $main_commit from $main_source for every guest"
 
 # Bootstrap freshly created guests before modules/cachix.nix has been activated.
@@ -60,7 +48,7 @@ mapfile -t cachix_options < <(
 
 declare -A guest_outputs
 for guest in "${guests[@]}"; do
-  [[ $guest =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || fail "invalid guest name: $guest"
+  infra_is_dns_label "$guest" || fail "invalid guest name: $guest"
   incus info "$guest" >/dev/null || fail "guest not found: $guest"
   echo "Waiting for $guest..."
   wait_for_guest "$guest"
@@ -75,17 +63,16 @@ for guest in "${guests[@]}"; do
       --option builders "" \
       --option always-allow-substitutes true \
       --option narinfo-cache-negative-ttl 0 \
-      "github:s3-odara/infra/$main_commit#nixosConfigurations.$guest.config.system.build.toplevel"
+      "github:s3-odara/infra/$main_commit#nixosConfigurations.$host-$guest.config.system.build.toplevel"
   ) ||
     fail "could not fetch configuration for $guest; no guests were updated (ensure the Build and cache workflow has completed)"
   [[ $out == /nix/store/* && $out != *$'\n'* ]] || fail "unexpected build output path for $guest: $out"
   guest_outputs[$guest]=$out
 done
 
-# Do not copy secrets or activate any guest until every configuration is available.
+# Do not activate any guest until every configuration is available.
 for guest in "${guests[@]}"; do
   out=${guest_outputs[$guest]}
-  copy_secrets "$guest"
   echo "Updating $guest..."
   incus exec -T "$guest" -- nix-env --profile /nix/var/nix/profiles/system --set "$out"
   incus exec -T "$guest" -- "$out/bin/switch-to-configuration" switch

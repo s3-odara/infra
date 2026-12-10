@@ -1,5 +1,5 @@
 let
-  base = {
+  service = {
     CapabilityBoundingSet = "";
     LockPersonality = true;
     MemoryDenyWriteExecute = true;
@@ -30,12 +30,15 @@ let
       "@system-service"
       "~@privileged"
     ];
-    TimeoutStartSec = "1m";
     UMask = "0077";
+  };
+
+  base = service // {
+    TimeoutStartSec = "1m";
   };
 in
 {
-  inherit base;
+  inherit service base;
 
   backup = base // {
     # Read service-owned state and connect to Knot's control socket without

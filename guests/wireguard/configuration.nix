@@ -1,15 +1,17 @@
 {
   config,
-  configurationName,
   lib,
   pkgs,
   ...
 }:
 
 let
+  topology = import ../../modules/topology.nix;
   nonPublicIPv4 = import ../../modules/guest/non-public-ipv4.nix;
 in
 {
+  infra.guest.secrets.enable = false;
+
   boot.kernel.sysctl = {
     "net.ipv4.ip_forward" = 1;
     "net.ipv4.conf.all.rp_filter" = 1;
@@ -25,10 +27,6 @@ in
     "net.ipv4.icmp_echo_ignore_broadcasts" = 1;
     "net.ipv4.icmp_ignore_bogus_error_responses" = 1;
   };
-
-  networking.hostName = configurationName;
-  networking.useDHCP = true;
-  networking.firewall.enable = false;
 
   networking.nftables = {
     enable = true;
@@ -48,7 +46,7 @@ in
           # or DNS resolver. The encrypted WireGuard UDP listener is on eth0.
           iifname "wg0" counter drop
           ct state { established, related } accept
-          iifname "eth0" ip saddr 10.77.3.1 udp sport 67 udp dport 68 accept
+          iifname "eth0" ip saddr ${topology.gateway_ipv4} udp sport 67 udp dport 68 accept
           iifname "eth0" udp dport 443 accept
           counter drop
         }
@@ -56,7 +54,7 @@ in
         chain forward {
           type filter hook forward priority filter; policy drop;
           # Allow only DNS on the aracha-ovh bridge gateway before blocking private IPs.
-          iifname "wg0" oifname "eth0" ip daddr 10.77.3.1 meta l4proto { tcp, udp } th dport 53 ct state { new, established } counter accept
+          iifname "wg0" oifname "eth0" ip daddr ${topology.gateway_ipv4} meta l4proto { tcp, udp } th dport 53 ct state { new, established } counter accept
           iifname "wg0" ip daddr @non_public_ipv4 counter drop
           iifname "wg0" oifname "eth0" meta nfproto ipv4 ct state { new, established, related } counter accept
           iifname "eth0" oifname "wg0" ct state { established, related } ct direction reply counter accept
@@ -157,6 +155,4 @@ in
       }
     ];
   };
-
-  system.stateVersion = "26.05";
 }

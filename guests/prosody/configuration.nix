@@ -1,29 +1,17 @@
 {
   config,
-  configurationName,
+  hostName,
   lib,
   pkgs,
   ...
 }:
 
 let
+  certificates = import ../../modules/certificates.nix { inherit lib; };
+  topology = import ../../modules/topology.nix;
   maintenanceSchedule = import ../../modules/maintenance-schedule.nix;
-  oneshotHardening = import ../../modules/guest/oneshot-hardening.nix;
-  notifyNtfy = pkgs.callPackage ../../packages/notify-ntfy/package.nix { };
-  acmeDnsEnvironment = pkgs.writeText "acme-rfc2136.env" ''
-    DNSUPDATE_NAMESERVER=10.77.3.11:53
-    DNSUPDATE_TSIG_KEY=prosody.
-    DNSUPDATE_TSIG_ALGORITHM=hmac-sha256.
-    DNSUPDATE_TTL=60
-    DNSUPDATE_SEQUENCE_INTERVAL=2
-    DNSUPDATE_ZONES=_acme-challenge.odarah.org.
-  '';
 in
 {
-  networking.hostName = configurationName;
-  networking.useDHCP = true;
-  networking.firewall.enable = false;
-
   services.prosody = {
     enable = true;
     log = ''
@@ -231,184 +219,50 @@ in
       turn_external_secret = ENV_TURN_EXTERNAL_SECRET
       turn_external_tls_port = 443
       -- used only by prosody check dns
-      external_addresses = { "15.235.184.173" }
+      external_addresses = { "${topology.hosts.${hostName}.public_ipv4}" }
     '';
   };
 
-  # ACME
-  security.acme = {
-    acceptTerms = true;
-    defaults.email = "hostmaster@s3-odara.net";
-    certs."xmpp.odarah.org" = {
-      dnsProvider = "rfc2136";
-      environmentFile = acmeDnsEnvironment;
-      credentialFiles.DNSUPDATE_TSIG_SECRET_FILE = config.sops.secrets.prosody_tsig_secret.path;
-      profile = "shortlived";
-      extraLegoRenewFlags = [ "--reuse-key" ];
-      renewInterval = "*-*-* 00,06,12,18:00:00";
-      renewJitter = "1h";
-      extraDomainNames = [
-        "conference.xmpp.odarah.org"
-        "share.xmpp.odarah.org"
-      ];
-      group = "prosody";
-      reloadServices = [ "prosody.service" ];
-    };
-  };
-
-  systemd.timers."acme-renew-xmpp.odarah.org".timerConfig.AccuracySec = lib.mkForce "1s";
-
-  systemd.services."acme-order-renew-xmpp.odarah.org" = {
-    serviceConfig = {
-      Restart = "on-failure";
-      RestartSteps = 4;
-      RestartMaxDelaySec = "6h";
-      LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
-      ExecStopPost = pkgs.writeShellScript "notify-acme-failure" ''
-        if [ "$SERVICE_RESULT" != "success" ]; then
-          ${notifyNtfy}/bin/notify-ntfy \
-            --topic-file "$CREDENTIALS_DIRECTORY/ntfy-topic" \
-            -- 'xmpp のTLS証明書更新が失敗しました。' || true
-        fi
-      '';
-    };
-
-    unitConfig.StartLimitIntervalSec = 0;
+  infra.guest.acme = {
+    enable = true;
+    inherit (certificates.profiles.prosody) domain extraDomainNames;
+    group = "prosody";
+    reloadServices = [ "prosody.service" ];
+    serviceLabel = "xmpp";
   };
 
   sops = {
-    secrets = {
-      prosody_tsig_secret = { };
-      turn_external_secret = { };
-      ntfy_topic = { };
-      r2_access_key_id = { };
-      r2_secret_access_key = { };
-      restic_repository_password = { };
-    };
-
-    templates = {
-      "prosody.env" = {
-        content = ''
-          TURN_EXTERNAL_SECRET=${config.sops.placeholder.turn_external_secret}
-        '';
-        mode = "0400";
-        restartUnits = [ "prosody.service" ];
-      };
-
-      "restic-r2.env" = {
-        content = ''
-          AWS_ACCESS_KEY_ID=${config.sops.placeholder.r2_access_key_id}
-          AWS_SECRET_ACCESS_KEY=${config.sops.placeholder.r2_secret_access_key}
-          AWS_DEFAULT_REGION=auto
-        '';
-        owner = "root";
-        group = "root";
-        mode = "0400";
-      };
+    secrets.turn_external_secret = { };
+    templates."prosody.env" = {
+      content = ''
+        TURN_EXTERNAL_SECRET=${config.sops.placeholder.turn_external_secret}
+      '';
+      mode = "0400";
+      restartUnits = [ "prosody.service" ];
     };
   };
 
-  services.restic.backups = {
-    prosody-short = {
-      repository = "s3:https://6ecd930c8cd4dc63f87c9398762626e8.r2.cloudflarestorage.com/prosody/prosody-short";
+  infra.guest.backup = {
+    enable = true;
+    displayName = "Prosody";
+    resticSubpath = "prosody-short";
+    lock = {
+      mode = "stop-service";
+      unit = "prosody.service";
+    };
+    daily = {
       paths = [ "/var/lib/prosody" ];
       exclude = [ "/var/lib/prosody/share%2exmpp%2eodarah%2eorg" ];
-      environmentFile = config.sops.templates."restic-r2.env".path;
-      passwordFile = config.sops.secrets.restic_repository_password.path;
-      initialize = true;
-      pruneOpts = [
-        "--keep-daily 14"
-        "--keep-weekly 8"
+      inherit (maintenanceSchedule.daily.prosodyBackup) calendar delay;
+    };
+    monthly = {
+      paths = [ "var/lib/prosody" ];
+      excludes = [
+        "var/lib/prosody/**/archive"
+        "var/lib/prosody/**/muc_log"
+        "var/lib/prosody/share%2exmpp%2eodarah%2eorg"
       ];
-      backupPrepareCommand = ''
-        while ! mkdir /run/prosody-backup.lock 2>/dev/null; do
-          sleep 10
-        done
-        ${pkgs.systemd}/bin/systemctl stop prosody.service
-      '';
-      backupCleanupCommand = ''
-        status=0
-        ${pkgs.systemd}/bin/systemctl start prosody.service || status=$?
-        rmdir /run/prosody-backup.lock
-        exit "$status"
-      '';
-      timerConfig = {
-        OnCalendar = maintenanceSchedule.daily.prosodyBackup.calendar;
-        Persistent = true;
-        RandomizedDelaySec = maintenanceSchedule.daily.prosodyBackup.delay;
-        FixedRandomDelay = true;
-        AccuracySec = "1s";
-      };
-    };
-  };
-
-  systemd.services."backup-failure-notify@".serviceConfig = oneshotHardening.notification // {
-    Type = "oneshot";
-    LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
-    ExecStart = "${notifyNtfy}/bin/notify-ntfy --topic-file %d/ntfy-topic -- \"Prosody backup failed\"";
-  };
-  systemd.services."restic-backups-prosody-short".unitConfig.OnFailure =
-    "backup-failure-notify@%n.service";
-  systemd.services."restic-backups-prosody-short".serviceConfig = oneshotHardening.backup // {
-    # Both backup jobs retain the existing mkdir-based lock directly in /run.
-    ReadWritePaths = [ "/run" ];
-  };
-  systemd.services.prosody-monthly-backup = {
-    description = "Create an encrypted monthly Prosody backup";
-    wants = [ "network-online.target" ];
-    after = [ "network-online.target" ];
-    unitConfig.OnFailure = "backup-failure-notify@%n.service";
-    serviceConfig = oneshotHardening.backup // {
-      Type = "oneshot";
-      EnvironmentFile = config.sops.templates."restic-r2.env".path;
-      ReadWritePaths = [ "/run" ];
-    };
-    preStart = ''
-      while ! mkdir /run/prosody-backup.lock 2>/dev/null; do
-        sleep 10
-      done
-      ${pkgs.systemd}/bin/systemctl stop prosody.service
-    '';
-    script = ''
-      set -o pipefail
-      month="$(TZ=Asia/Tokyo ${pkgs.coreutils}/bin/date +%Y-%m)"
-      timestamp="$(${pkgs.coreutils}/bin/date --utc +%Y%m%dT%H%M%SZ)"
-      recipient="$(${pkgs.age}/bin/age-keygen -y ${config.sops.age.keyFile})"
-      export RCLONE_CONFIG_R2_TYPE=s3
-      export RCLONE_CONFIG_R2_PROVIDER=Cloudflare
-      export RCLONE_CONFIG_R2_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID"
-      export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY"
-      export RCLONE_CONFIG_R2_ENDPOINT=https://6ecd930c8cd4dc63f87c9398762626e8.r2.cloudflarestorage.com
-      export RCLONE_CONFIG_R2_REGION=auto
-      export RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
-
-      ${pkgs.gnutar}/bin/tar \
-        --create --file=- --directory=/ --numeric-owner --acls --xattrs --sparse \
-        --exclude='var/lib/prosody/**/archive' \
-        --exclude='var/lib/prosody/**/muc_log' \
-        --exclude='var/lib/prosody/share%2exmpp%2eodarah%2eorg' \
-        var/lib/prosody \
-        | ${pkgs.zstd}/bin/zstd --quiet --threads=1 --stdout \
-        | ${lib.getExe pkgs.age} --encrypt --recipient "$recipient" \
-        | ${lib.getExe pkgs.rclone} --config /dev/null rcat \
-          "r2:prosody/archive/$month/$timestamp.tar.zst.age"
-    '';
-    postStop = ''
-      status=0
-      ${pkgs.systemd}/bin/systemctl start prosody.service || status=$?
-      rmdir /run/prosody-backup.lock || status=$?
-      exit "$status"
-    '';
-  };
-
-  systemd.timers.prosody-monthly-backup = {
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnCalendar = maintenanceSchedule.monthly.prosodyBackup.calendar;
-      Persistent = true;
-      RandomizedDelaySec = maintenanceSchedule.monthly.prosodyBackup.delay;
-      FixedRandomDelay = true;
-      AccuracySec = "1s";
+      inherit (maintenanceSchedule.monthly.prosodyBackup) calendar delay;
     };
   };
 
@@ -448,6 +302,4 @@ in
       ];
     };
   };
-
-  system.stateVersion = "26.05";
 }

@@ -30,11 +30,6 @@ incus_exec() {
   incus exec --project "$project" "$guest" -- "$@"
 }
 
-decrypt_secret() {
-  SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt sops decrypt \
-    --extract "[\"$1\"]" "$HOST_MONITOR_SECRET_FILE"
-}
-
 container_states=$(incus list --project "$project" --format csv --columns ns)
 while IFS=, read -r guest status; do
   [[ -n $guest ]] || continue
@@ -126,10 +121,9 @@ if ((${#audit_logs[@]})); then
 fi
 
 if ((${#alerts[@]})); then
-  topic=$(decrypt_secret ntfy_topic)
   printf -v message '%s\n' "${alerts[@]}"
   notify-ntfy \
-    --topic-file <(printf '%s\n' "$topic") \
+    --topic-file "$CREDENTIALS_DIRECTORY/ntfy-topic" \
     --title "Host health warning: $(hostname --short)" \
     -- "$message"
 fi
@@ -141,8 +135,8 @@ if [[ -n $state_file && -d $STATE_DIRECTORY ]]; then
   mv "$state_tmp" "$state_file"
 fi
 
-if grep -q '^healthchecks_ping_url:' "$HOST_MONITOR_SECRET_FILE"; then
-  healthchecks_ping_url=$(decrypt_secret healthchecks_ping_url)
+if [[ -r "$CREDENTIALS_DIRECTORY/healthchecks-ping-url" ]]; then
+  healthchecks_ping_url=$(<"$CREDENTIALS_DIRECTORY/healthchecks-ping-url")
   printf 'url = "%s"\n' "$healthchecks_ping_url" |
     curl --silent --show-error --fail --output /dev/null \
       --config - \

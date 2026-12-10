@@ -1,32 +1,19 @@
 {
   config,
-  configurationName,
   lib,
   pkgs,
   ...
 }:
 
 let
-  notifyNtfy = pkgs.callPackage ../../packages/notify-ntfy/package.nix { };
-  privateAddress = "10.77.3.15";
-  turnHost = "turn.odarah.org";
+  certificates = import ../../modules/certificates.nix { inherit lib; };
+  topology = import ../../modules/topology.nix;
+  privateAddress = topology.guestAddress "rtc";
+  turnHost = certificates.profiles.rtc.domain;
   livekitApiKey = "tuwunel";
-  acmeDnsEnvironment = pkgs.writeText "acme-rfc2136.env" ''
-    DNSUPDATE_NAMESERVER=10.77.3.11:53
-    DNSUPDATE_TSIG_KEY=rtc.
-    DNSUPDATE_TSIG_ALGORITHM=hmac-sha256.
-    DNSUPDATE_TTL=60
-    DNSUPDATE_SEQUENCE_INTERVAL=2
-    DNSUPDATE_ZONES=_acme-challenge.odarah.org.
-  '';
 in
 {
   imports = [ ./eturnal.nix ];
-
-  networking.hostName = configurationName;
-  networking.useDHCP = true;
-  networking.firewall.enable = false;
-  networking.hosts."10.77.3.13" = [ "matrix.odarah.org" ];
 
   services.livekit = {
     enable = true;
@@ -62,7 +49,7 @@ in
       room.auto_create = false;
       webhook = {
         api_key = livekitApiKey;
-        urls = [ "https://matrix.odarah.org/_tuwunel/livekit/webhook" ];
+        urls = [ "http://${topology.guestAddress "tuwunel"}:8008/_tuwunel/livekit/webhook" ];
       };
     };
   };
@@ -77,46 +64,17 @@ in
     ];
   };
 
-  security.acme = {
-    acceptTerms = true;
-    defaults.email = "hostmaster@s3-odara.net";
-    certs.${turnHost} = {
-      dnsProvider = "rfc2136";
-      environmentFile = acmeDnsEnvironment;
-      credentialFiles.DNSUPDATE_TSIG_SECRET_FILE = config.sops.secrets.rtc_tsig_secret.path;
-      profile = "shortlived";
-      extraLegoRenewFlags = [ "--reuse-key" ];
-      renewInterval = "*-*-* 00,06,12,18:00:00";
-      renewJitter = "1h";
-      # Refresh the systemd TLS credentials before eturnal reloads its PEM file.
-      reloadServices = [ "eturnal.service" ];
-    };
-  };
-
-  systemd.timers."acme-renew-${turnHost}".timerConfig.AccuracySec = lib.mkForce "1s";
-  systemd.services."acme-order-renew-${turnHost}" = {
-    serviceConfig = {
-      Restart = "on-failure";
-      RestartSteps = 4;
-      RestartMaxDelaySec = "6h";
-      LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
-      ExecStopPost = pkgs.writeShellScript "notify-acme-failure" ''
-        if [ "$SERVICE_RESULT" != "success" ]; then
-          ${notifyNtfy}/bin/notify-ntfy \
-            --topic-file "$CREDENTIALS_DIRECTORY/ntfy-topic" \
-            -- 'turn のTLS証明書更新が失敗しました。' || true
-        fi
-      '';
-    };
-
-    unitConfig.StartLimitIntervalSec = 0;
+  infra.guest.acme = {
+    enable = true;
+    inherit (certificates.profiles.rtc) domain extraDomainNames;
+    # Refresh the systemd TLS credentials before eturnal reloads its PEM file.
+    reloadServices = [ "eturnal.service" ];
+    serviceLabel = "turn";
   };
 
   sops = {
     secrets = {
-      rtc_tsig_secret = { };
       livekit_api_secret = { };
-      ntfy_topic = { };
       turn_external_secret.restartUnits = [
         "eturnal.service"
         "livekit.service"
@@ -130,6 +88,4 @@ in
       restartUnits = [ "livekit.service" ];
     };
   };
-
-  system.stateVersion = "26.05";
 }

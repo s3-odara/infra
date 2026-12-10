@@ -47,18 +47,16 @@ parent=${2:-log-collections}
   echo 'Invalid SSH destination' >&2
   exit 2
 }
+[[ -n $parent && $parent != -* ]] || {
+  echo 'Invalid local parent directory' >&2
+  exit 2
+}
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# shellcheck source=scripts/lib.sh
+source "$script_dir/lib.sh"
 umask 077
 control=$(mktemp -d "${TMPDIR:-/tmp}/log-collection-ssh.XXXXXXXXXX")
-ssh_options=(
-  -o BatchMode=yes
-  -o ConnectTimeout=15
-  -o StrictHostKeyChecking=yes
-  -o UpdateHostKeys=no
-  -o ControlMaster=auto
-  -o ControlPersist=60s
-  -o "ControlPath=$control/%C"
-)
+infra_init_ssh_control_options "$control/%C" 60s
 ssh_remote() {
   # shellcheck disable=SC2029 # Commands are fixed or use validated, quoted paths.
   ssh "${ssh_options[@]}" "$@"
