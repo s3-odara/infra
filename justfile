@@ -65,7 +65,7 @@ help topic="":
         ;;
     esac
 
-check: _check-nix _check-tofu _check-cloudflare _check-github _check-shell
+check: _check-nix _check-tofu _check-shell _check-sops
 
 _check-nix:
     nix flake check "git+file://{{ repo_root }}"
@@ -75,30 +75,23 @@ _check-nix:
 _check-tofu:
     nix shell "git+file://{{ repo_root }}#opentofu" -c sh -eu -c '\
       tofu=$(command -v tofu); \
-      "$tofu" -chdir=tofu fmt -check -recursive; \
-      "$tofu" -chdir=tofu init -backend=false -lockfile=readonly; \
-      "$tofu" -chdir=tofu validate; \
+      for dir in tofu cloudflare github; do \
+        "$tofu" -chdir="$dir" fmt -check -recursive; \
+        "$tofu" -chdir="$dir" init -backend=false -lockfile=readonly; \
+        "$tofu" -chdir="$dir" validate; \
+      done; \
       for var_file in tofu/hosts/*.tfvars; do \
         "$tofu" -chdir=tofu test -var-file="${var_file#tofu/}"; \
       done'
 
-_check-cloudflare:
-    nix shell "git+file://{{ repo_root }}#opentofu" -c sh -eu -c '\
-      tofu=$(command -v tofu); \
-      "$tofu" -chdir=cloudflare fmt -check -recursive; \
-      "$tofu" -chdir=cloudflare init -backend=false -lockfile=readonly; \
-      "$tofu" -chdir=cloudflare validate'
-
-_check-github:
-    nix shell "git+file://{{ repo_root }}#opentofu" -c sh -eu -c '\
-      tofu=$(command -v tofu); \
-      "$tofu" -chdir=github fmt -check -recursive; \
-      "$tofu" -chdir=github init -backend=false -lockfile=readonly; \
-      "$tofu" -chdir=github validate'
-
 _check-shell:
     find scripts modules packages -type f -name '*.sh' -print0 | xargs -0 -r bash -n
     find scripts modules packages -type f -name '*.sh' -print0 | xargs -0 -r nix shell "git+file://{{ repo_root }}#shfmt" -c shfmt -d -i 2
+    find scripts modules packages -type f -name '*.sh' -print0 | xargs -0 -r nix shell "git+file://{{ repo_root }}#shellcheck" -c shellcheck -x
+    bash scripts/tests/log-collection.sh
+
+_check-sops:
+    ./scripts/regenerate-sops.sh --check
 
 deploy-guest-closures host:
     ./scripts/deploy-guest-closures.sh "$@"
@@ -141,13 +134,11 @@ upgrade-host:
     #!/usr/bin/env -S nix shell "git+file://{{ repo_root }}#jq" -c bash
     set -euo pipefail
 
-    source_info=$(nix flake prefetch --refresh --json github:s3-odara/infra/main)
-    commit=$(jq -er '.locked.rev | select(type == "string")' <<<"$source_info")
-    source=$(jq -er '.storePath | select(type == "string")' <<<"$source_info")
-    [[ $commit =~ ^[0-9a-f]{40}$ ]] || { echo "Could not resolve GitHub main" >&2; exit 1; }
-    [[ $source == /nix/store/* && -d $source ]] || { echo "GitHub main snapshot path is invalid" >&2; exit 1; }
-    echo "Using GitHub main commit $commit from $source"
-    flake="github:s3-odara/infra/$commit#$(hostname -s)"
+    # shellcheck source=scripts/lib.sh
+    source "{{ repo_root }}/scripts/lib.sh"
+    infra_prefetch_github_main || { echo "upgrade-host: failed to prefetch GitHub main snapshot" >&2; exit 1; }
+    echo "Using GitHub main commit $main_commit from $main_source"
+    flake="github:s3-odara/infra/$main_commit#$(hostname -s)"
     doas nixos-rebuild boot --flake "$flake"
 
     booted="$(readlink /run/booted-system/{initrd,kernel,kernel-modules})"
@@ -179,9 +170,9 @@ update-providers:
     set -euo pipefail
 
     nix shell "git+file://{{ repo_root }}#opentofu" -c sh -euc '
-      tofu -chdir=tofu init -backend=false -upgrade
-      tofu -chdir=cloudflare init -backend=false -upgrade
-      tofu -chdir=github init -backend=false -upgrade
+      for dir in tofu cloudflare github; do
+        tofu -chdir="$dir" init -backend=false -upgrade
+      done
     '
 
 # Sygnalの署名付きreleaseとupstream lock由来のpinを照合・更新する

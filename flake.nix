@@ -83,6 +83,7 @@
         nix-store-dedup = nixStoreDedup;
         opentofu = nixpkgs.legacyPackages.x86_64-linux.opentofu;
         sable = sable-next.packages.x86_64-linux.sable-unwrapped;
+        shellcheck = nixpkgs.legacyPackages.x86_64-linux.shellcheck;
         shfmt = nixpkgs.legacyPackages.x86_64-linux.shfmt;
         sygnal = nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/sygnal/package.nix { };
         sops = nixpkgs.legacyPackages.x86_64-linux.sops;
