@@ -1,5 +1,5 @@
 { hasSecrets }:
-{ lib, ... }:
+{ lib, pkgs, ... }:
 
 let
   # Hosts lock root and restrict SSH to `me`, so any session with a login UID
@@ -43,6 +43,9 @@ in
     };
   };
 
+  # Avoid duplicating auditd records into journald and evicting system logs.
+  systemd.sockets."systemd-journald-audit".enable = false;
+
   # Ensure /boot and /run/wrappers/bin/doas exist before loading path watches.
   systemd.services.audit-rules-nixos.after = [
     "local-fs.target"
@@ -73,7 +76,10 @@ in
       )
 
       # Attack detection: container escape and mount/namespace manipulation.
-      (syscall "mount,umount2,pivot_root,chroot" "" "container_escape")
+      # Skip systemd-executor's unit-sandboxing mounts (~60% of audit volume).
+      # With rules locked (-e 2), rebootless systemd upgrades drop this exclusion until reboot.
+      (syscall "mount,umount2" "-F exe!=${pkgs.systemd}/lib/systemd/systemd-executor" "container_escape")
+      (syscall "pivot_root,chroot" "" "container_escape")
       (syscall "unshare,setns" loggedIn "namespace_change")
       (syscall "unshare,setns" incusGuest "namespace_change")
 

@@ -41,6 +41,7 @@ let
       ];
     }
   );
+  notifyNtfy = pkgs.callPackage ../../packages/notify-ntfy/package.nix { };
   ctMonitor = pkgs.writeShellApplication {
     name = "ct-monitor";
     runtimeInputs = with pkgs; [
@@ -48,6 +49,7 @@ let
       curl
       inetutils
       jq
+      notifyNtfy
       sops
     ];
     text = builtins.readFile ../../modules/host/ct-monitor.sh;

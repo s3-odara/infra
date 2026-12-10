@@ -8,6 +8,7 @@
 let
   maintenanceSchedule = import ../../modules/maintenance-schedule.nix;
   oneshotHardening = import ../../modules/guest/oneshot-hardening.nix;
+  notifyNtfy = pkgs.callPackage ../../packages/notify-ntfy/package.nix { };
   privateAddress = "10.77.3.18";
   collectionsDirectory = "/var/lib/radicale/collections";
   r2Endpoint = "https://6ecd930c8cd4dc63f87c9398762626e8.r2.cloudflarestorage.com";
@@ -27,20 +28,6 @@ let
       ${storageReadLock}
     fi
     exec ${pkgs.restic}/bin/restic "$@"
-  '';
-
-  backupFailureNotifier = pkgs.writeShellScript "notify-backup-failure" ''
-    topic="$(<"$CREDENTIALS_DIRECTORY/ntfy-topic")"
-    ${pkgs.curl}/bin/curl \
-      --silent \
-      --show-error \
-      --fail \
-      --output /dev/null \
-      --max-time 15 \
-      --header "Priority: 5" \
-      --header "Tags: warning" \
-      --data-binary "Radicale backup failed" \
-      "https://ntfy.sh/$topic"
   '';
 in
 {
@@ -210,7 +197,7 @@ in
   systemd.services."backup-failure-notify@".serviceConfig = oneshotHardening.notification // {
     Type = "oneshot";
     LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
-    ExecStart = backupFailureNotifier;
+    ExecStart = "${notifyNtfy}/bin/notify-ntfy --topic-file %d/ntfy-topic -- \"Radicale backup failed\"";
   };
 
   system.stateVersion = "26.05";

@@ -97,8 +97,8 @@ _check-github:
       "$tofu" -chdir=github validate'
 
 _check-shell:
-    find scripts modules -type f -name '*.sh' -print0 | xargs -0 -r bash -n
-    find scripts modules -type f -name '*.sh' -print0 | xargs -0 -r nix shell "git+file://{{ repo_root }}#shfmt" -c shfmt -d -i 2
+    find scripts modules packages -type f -name '*.sh' -print0 | xargs -0 -r bash -n
+    find scripts modules packages -type f -name '*.sh' -print0 | xargs -0 -r nix shell "git+file://{{ repo_root }}#shfmt" -c shfmt -d -i 2
 
 deploy-guest-closures host:
     ./scripts/deploy-guest-closures.sh "$@"

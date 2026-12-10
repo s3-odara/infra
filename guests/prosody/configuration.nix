@@ -9,6 +9,7 @@
 let
   maintenanceSchedule = import ../../modules/maintenance-schedule.nix;
   oneshotHardening = import ../../modules/guest/oneshot-hardening.nix;
+  notifyNtfy = pkgs.callPackage ../../packages/notify-ntfy/package.nix { };
   acmeDnsEnvironment = pkgs.writeText "acme-rfc2136.env" ''
     DNSUPDATE_NAMESERVER=10.77.3.11:53
     DNSUPDATE_TSIG_KEY=prosody.
@@ -16,19 +17,6 @@ let
     DNSUPDATE_TTL=60
     DNSUPDATE_SEQUENCE_INTERVAL=2
     DNSUPDATE_ZONES=_acme-challenge.odarah.org.
-  '';
-  backupFailureNotifier = pkgs.writeShellScript "notify-backup-failure" ''
-    topic="$(<"$CREDENTIALS_DIRECTORY/ntfy-topic")"
-    ${pkgs.curl}/bin/curl \
-      --silent \
-      --show-error \
-      --fail \
-      --output /dev/null \
-      --max-time 15 \
-      --header "Priority: 5" \
-      --header "Tags: warning" \
-      --data-binary "Prosody backup failed" \
-      "https://ntfy.sh/$topic"
   '';
 in
 {
@@ -278,17 +266,9 @@ in
       LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
       ExecStopPost = pkgs.writeShellScript "notify-acme-failure" ''
         if [ "$SERVICE_RESULT" != "success" ]; then
-          topic="$(<"$CREDENTIALS_DIRECTORY/ntfy-topic")"
-          ${pkgs.curl}/bin/curl \
-            --silent \
-            --show-error \
-            --fail \
-            --output /dev/null \
-            --max-time 15 \
-            --header "Priority: 5" \
-            --header "Tags: warning" \
-            --data-binary 'xmpp のTLS証明書更新が失敗しました。' \
-            "https://ntfy.sh/$topic" || true
+          ${notifyNtfy}/bin/notify-ntfy \
+            --topic-file "$CREDENTIALS_DIRECTORY/ntfy-topic" \
+            -- 'xmpp のTLS証明書更新が失敗しました。' || true
         fi
       '';
     };
@@ -365,7 +345,7 @@ in
   systemd.services."backup-failure-notify@".serviceConfig = oneshotHardening.notification // {
     Type = "oneshot";
     LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
-    ExecStart = backupFailureNotifier;
+    ExecStart = "${notifyNtfy}/bin/notify-ntfy --topic-file %d/ntfy-topic -- \"Prosody backup failed\"";
   };
   systemd.services."restic-backups-prosody-short".unitConfig.OnFailure =
     "backup-failure-notify@%n.service";

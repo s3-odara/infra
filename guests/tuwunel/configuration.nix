@@ -9,24 +9,12 @@
 let
   maintenanceSchedule = import ../../modules/maintenance-schedule.nix;
   oneshotHardening = import ../../modules/guest/oneshot-hardening.nix;
+  notifyNtfy = pkgs.callPackage ../../packages/notify-ntfy/package.nix { };
   matrixBot = pkgs.callPackage ../../packages/matrix-bot/package.nix { };
   registrationToken = "/var/lib/tuwunel/registration-token";
   backupDirectory = "/var/lib/tuwunel-backups";
   livekitUrl = "wss://rtc.matrix.odarah.org";
   livekitApiKey = "tuwunel";
-  backupFailureNotifier = pkgs.writeShellScript "notify-backup-failure" ''
-    topic="$(<"$CREDENTIALS_DIRECTORY/ntfy-topic")"
-    ${pkgs.curl}/bin/curl \
-      --silent \
-      --show-error \
-      --fail \
-      --output /dev/null \
-      --max-time 15 \
-      --header "Priority: 5" \
-      --header "Tags: warning" \
-      --data-binary "Tuwunel backup failed" \
-      "https://ntfy.sh/$topic"
-  '';
 in
 {
   networking.hostName = configurationName;
@@ -401,7 +389,7 @@ in
   systemd.services."backup-failure-notify@".serviceConfig = oneshotHardening.notification // {
     Type = "oneshot";
     LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
-    ExecStart = backupFailureNotifier;
+    ExecStart = "${notifyNtfy}/bin/notify-ntfy --topic-file %d/ntfy-topic -- \"Tuwunel backup failed\"";
   };
   systemd.services."restic-backups-tuwunel".unitConfig.OnFailure = "backup-failure-notify@%n.service";
   systemd.services.tuwunel-monthly-backup = {
