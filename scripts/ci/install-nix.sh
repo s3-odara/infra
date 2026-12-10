@@ -52,4 +52,12 @@ fi
 install_args+=(--extra-conf "$extra_conf")
 
 sudo "$installer" "${install_args[@]}"
+
+# Keep the token out of --extra-conf (CLI arguments and world-readable /etc/nix/nix.conf).
+nix_config_dir=${XDG_CONFIG_HOME:-$HOME/.config}/nix
+nix_config_file=$nix_config_dir/nix.conf
+install -d -m 0700 "$nix_config_dir"
+install -m 0600 /dev/null "$nix_config_file"
+printf 'extra-access-tokens = github.com=%s\n' "$GH_TOKEN" >"$nix_config_file"
+
 printf '%s\n' /nix/var/nix/profiles/default/bin >>"$GITHUB_PATH"
