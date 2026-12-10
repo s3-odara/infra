@@ -82,7 +82,6 @@
             configurationName = "${host}-${guest}";
             hostName = host;
             guestName = guest;
-            sable-unwrapped = sableUnwrapped;
           };
           modules = [
             sops-nix.nixosModules.sops

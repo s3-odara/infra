@@ -1,16 +1,19 @@
 {
   config,
+  hostName,
   lib,
   pkgs,
   ...
 }:
 
 let
-  eturnal = pkgs.callPackage ../../packages/eturnal/package.nix { };
+  certificates = import ../../modules/certificates.nix { inherit lib; };
+  topology = import ../../modules/topology.nix;
+  eturnal = pkgs.infra.eturnal;
   settingsFormat = pkgs.formats.yaml { };
-  privateAddress = "10.77.3.15";
-  publicAddress = "15.235.184.173";
-  turnHost = "turn.odarah.org";
+  privateAddress = topology.guestAddress "rtc";
+  publicAddress = topology.hosts.${hostName}.public_ipv4;
+  turnHost = certificates.profiles.rtc.domain;
   credentialsDirectory = "/run/credentials/eturnal.service";
 
   configFile = settingsFormat.generate "eturnal.yml" {
