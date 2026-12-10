@@ -56,7 +56,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          target_list=$(nix shell path:.#opentofu path:.#jq -c \
+          target_list=$(nix shell path:.#jq -c \
             ./scripts/ci/nixos-build-targets.sh "$BUILD_HOST")
           mapfile -t targets <<<"$target_list"
           nix build --no-link --max-jobs 1 --cores 4 "${targets[@]}"

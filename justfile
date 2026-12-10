@@ -73,15 +73,15 @@ _check-nix:
     git ls-files -z -- '*.nix' | xargs -0 -r nix fmt -- --check
 
 _check-tofu:
-    nix shell "git+file://{{ repo_root }}#opentofu" -c sh -eu -c '\
+    nix shell "git+file://{{ repo_root }}#opentofu" "git+file://{{ repo_root }}#jq" -c sh -eu -c '\
       tofu=$(command -v tofu); \
       for dir in tofu cloudflare github; do \
         "$tofu" -chdir="$dir" fmt -check -recursive; \
         "$tofu" -chdir="$dir" init -backend=false -lockfile=readonly; \
         "$tofu" -chdir="$dir" validate; \
       done; \
-      for var_file in tofu/hosts/*.tfvars; do \
-        "$tofu" -chdir=tofu test -var-file="${var_file#tofu/}"; \
+      for host in $(jq -er ".hosts | keys[]" topology.json); do \
+        "$tofu" -chdir=tofu test -var="host=$host"; \
       done'
 
 _check-shell:
@@ -102,7 +102,7 @@ collect-logs host local_parent="log-collections":
 
 apply-tofu:
     doas /run/current-system/sw/bin/tofu -chdir=tofu init
-    doas /run/current-system/sw/bin/tofu -chdir=tofu apply -var-file="hosts/$(hostname -s).tfvars"
+    doas /run/current-system/sw/bin/tofu -chdir=tofu apply -var="host=$(hostname -s)"
 
 apply-cloudflare:
     #!/usr/bin/env bash

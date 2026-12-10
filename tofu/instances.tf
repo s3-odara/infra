@@ -1,5 +1,5 @@
 resource "incus_instance" "guest" {
-  for_each = var.guests
+  for_each = local.guests
 
   name    = each.key
   project = incus_project.user.name
@@ -8,12 +8,8 @@ resource "incus_instance" "guest" {
 
   lifecycle {
     precondition {
-      condition = try(
-        cidrcontains(var.network_ipv4, each.value.ipv4) &&
-        each.value.ipv4 != split("/", var.network_ipv4)[0],
-        false,
-      )
-      error_message = "${each.key}.ipv4 must be inside network_ipv4 and must not be the bridge address."
+      condition     = each.value.host_id >= 2 && each.value.host_id <= 254
+      error_message = "${each.key}.host_id must be a usable host address (2..254) inside network_ipv4."
     }
   }
 
@@ -22,12 +18,8 @@ resource "incus_instance" "guest" {
   ]
 
   config = {
-    "boot.autostart"          = "true"
-    "security.nesting"        = "false"
-    "security.idmap.isolated" = "true"
-    "limits.cpu.allowance"    = each.value.cpu_allowance
-    "limits.memory"           = each.value.memory
-    "limits.processes"        = "1024"
+    "limits.cpu.allowance" = each.value.cpu_allowance
+    "limits.memory"        = each.value.memory
   }
 
   device {

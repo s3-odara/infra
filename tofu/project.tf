@@ -15,8 +15,7 @@ resource "incus_project" "user" {
 
     "restricted"                      = "true"
     "restricted.containers.privilege" = "isolated"
-    # instance側でnestingを無効化する。全既存guestへの適用後にblockへ変更する。
-    "restricted.containers.nesting" = "allow"
+    "restricted.containers.nesting"   = "block"
 
     # managed resourceだけ利用可能。
     "restricted.devices.disk" = "managed"

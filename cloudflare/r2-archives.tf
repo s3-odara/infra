@@ -1,9 +1,9 @@
 locals {
+  topology = jsondecode(file("${path.module}/../topology.json"))
+
   archive_buckets = toset([
-    "knot",
-    "prosody",
-    "radicale",
-    "tuwunel",
+    for name, guest in local.topology.guests : name
+    if try(guest.monthly_archive, false)
   ])
 
   # R2 Age conditions are expressed in seconds rather than calendar months.
