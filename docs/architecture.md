@@ -1,88 +1,52 @@
-# 構成
+# 設計とアーキテクチャ
 
-## ホスト名
+## 複数ホストの前提（ホスト移行モデル）
 
-ホスト名を`HOST`とする。次の名前を揃える。
+`topology.json` に複数ホストを定義しているが、冗長構成（Active-Active / HA）ではなく**単一ホスト間の移行**を前提としている。全ホストで Incus プライベートサブネットを `10.77.3.1/24`（ゲートウェイ `10.77.3.1`）に統一し、ゲスト側の NixOS 構成を変更せずに別ホストへ移行できるようにしている。
 
-```text
-hosts/HOST/
-tofu/hosts/HOST.tfvars
-flake.nix の nixosConfigurations.HOST
-```
+## SSOT とリポジトリ横断の依存関係
 
-`just apply-tofu`と`scripts/guests.sh`は実行中のホスト名に対応するtfvarsを使う。各ホストに`tofu/hosts/HOST.tfvars`を1ファイル置く。
+| 正本 | 参照元・生成先 | 注意点 |
+| --- | --- | --- |
+| `topology.json` | `flake.nix`（`nixosConfigurations.<HOST>` と `<HOST>-<GUEST>` を自動生成）、`modules/topology.nix`、`tofu/`、`cloudflare/r2-archives.tf`（`monthly_archive: true` のバケットを生成）、`scripts/guest-list.sh`、CI | `guests.<GUEST>.monthly_archive` と `infra.guest.backup.enable` が一致しないと Nix 評価が assertion で失敗する。 |
+| `modules/certificates.nix` | ACME 証明書 SAN、Knot の RFC2136 更新許可オーナー、ホスト CT 監視の SPKI ピン | ドメイン追加・鍵再生成時はここを更新する。 |
+| `cachix.json` | Nix substituter（`modules/cachix.nix`）、GitHub Actions 変数（`github/main.tf`） | キャッシュ切替時の正本。 |
+| `secrets/**/recipient.txt` | `.sops.yaml`（`just regenerate-sops` で生成） | `.sops.yaml` は手動編集しない。`just check` でドリフトを検証する。 |
 
-`hosts/HOST/`はホストOSを定義する。`tofu/hosts/HOST.tfvars`は、そのホスト上のIncus networkとゲストを定義する。ファイル名を揃える規約はあるが、一方から他方を生成する処理はない。
+## 権限・ビルド・セキュリティ境界
 
-## ホストのuplink
+- **Incus の特権分離**: OpenTofu は `doas`（root）で実行し `tofu/` の state を root 所有とする。一方、ゲスト操作は非特権ユーザー `me`（UID 1000）と制限付きプロジェクト `user-1000`（`nesting=block`、`privilege=isolated`、managed device 限定、`incusbr0` と `default` プールのみ許可）で行う。`tofu` を `me` で直接実行すると state の所有者が混在する。
+- **ホスト・ゲストでのローカルビルド禁止**: 全環境で `max-jobs = 0`・`always-allow-substitutes = true` とし、ローカルビルドを行わない。closure は CI（Cachix）または管理端末から供給する。
+- **`me` を Nix `trusted-users` に入れない**: `trusted-users` はパスワードレス root 相当のため追加しない。管理端末からホストへ直接転送する場合は `nix copy --to ssh-ng://` ではなく、NAR を SSH 転送して root で `nix-store --import` する（[導入と運用](operations.md)）。
+- **モノリシックカーネルと auditd ロック**: ホストカーネルは `CONFIG_MODULES=n`（Clang 22 / `KMALLOC_PARTITION_TYPED`）で構築し、`auditd` は起動後に `-e 2` でロックする。**再起動なしで systemd を更新すると、`modules/host/audit.nix` にある `systemd-executor` の mount 除外ルールが次回再起動まで効かなくなる**。
+- **ゲストログ集約**: 各ゲストは `10.77.3.1:19532` のホスト `systemd-journal-remote` へ journal を送信する。送信元メタデータの偽装は可能だが、送信済みログをゲスト側から削除できない。
 
-ホストごとの上流ネットワーク差分を`systemd.network.networks."10-uplink"`へ集約する。そのためnetworkdの汎用DHCP設定は使わない。
+## Incus Network ACL の補集合設計
 
-```nix
-networking = {
-  useNetworkd = true;
-  useDHCP = false;
-  enableIPv6 = false;
-};
-```
+Incus Network ACL はアクション優先度（`drop` > `reject` > `allow`）で評価されるため、同一 ACL 内で広域 `drop` を狭域 `allow` で上書きできない。また bridge ACL の egress では `reject` が使えない。
 
-`10-uplink`は対象MAC addressに一致させ、DHCPv4なら`DHCP = "ipv4"`、静的IPv4ならaddress、gateway、route、DNSを指定する。
+そのため `tofu/acls.tf` では次の仕組みでブリッジ内（`10.77.3.0/24`）の横移動を防ぐ。
 
-IPv6はguestへ提供できる`routed-prefix`または`l2-bridge`でのみ有効にする。ホストのuplinkはNixOS、Incusの接続方式とprefixはOpenTofuで管理する。詳細は[IPv6実装方針](ipv6.md)を参照する。
+1. 他ゲストの `private_ports` に `source` として指定されている宛先を自動推論する。
+2. ゲートウェイ `.1`、自動推論した宛先、`topology.json` の `allowed_egress_peers` の和集合を許可対象とし、`10.77.3.0/24` 上の**補集合 IP レンジ**を算出して `drop` ルールを生成する。
+3. 外部通信は `default.egress.action = "allow"` とし、`169.254.0.0/16` 遮断・ブリッジ内補集合遮断・ゲスト固有の `extra_denied_egress`・ゲスト内 nftables による UID 単位の egress 制限を組み合わせる。
 
-## ゲスト名
+`topology.json` の `allowed_egress_peers` に書く必要があるのは、`private_ports` から自動導出されない内部通信先（例: `knot` の DNS、`nginx` へのヘアピン HTTPS）のみ。
 
-ゲスト名を`GUEST`とする。次の名前を揃える。
+## ホスト・ゲスト追加時の規約
 
-```text
-guests/GUEST/configuration.nix
-flake.nix の nixosConfigurations.GUEST
-tofu/hosts/HOST.tfvars の guests.GUEST
-secrets/guests/HOST/GUEST/    # シークレットを使う場合
-```
+- **ホスト追加**: `hosts/<HOST>/configuration.nix`、`hosts/<HOST>/kernel.config`、`topology.json` の `hosts.<HOST>` を追加する（`flake.nix` と `tofu/` は自動追従）。上流 NIC 差分は `10-uplink` に集約する。標準前提（単一ディスク Btrfs・IPv4 のみ・VPS 構成）と異なる物理特性は `hosts/` で `lib.mkForce` を重ねず、`modules/host/` 側へオプションを追加して吸収する。
+- **ゲスト追加**: `guests/<GUEST>/configuration.nix` と `topology.json` の `guests.<GUEST>` および配置先 `hosts.<HOST>.guests` を追加する。ゲスト名は 63 文字以下の小文字英数字・`-`（DNS ラベル）とする。シークレット不要なゲストは `infra.guest.secrets.enable = false;` を明示する。
 
-ホストとゲストの対応は`tofu/hosts/HOST.tfvars`の`guests` mapで決まる。Incus instanceはOpenTofuだけで作成し、ゲスト名には小文字英数字と`-`からなる63文字以下のDNS labelを使う。
+## IPv6 方針
 
-```hcl
-guests = {
-  prosody = {
-    image         = "images:nixos/unstable"
-    ipv4          = "10.77.1.10"
-    cpu_allowance = "100ms/100ms"
-    memory        = "1GiB"
-    disk_size     = "10GiB"
+現在はホスト・ゲストとも IPv6 を無効化している。ゲストへ IPv6 を提供するのは、Incus ACL を IPv4 と一元管理できる次のいずれかが使えるホストに限る。
 
-    public_ports = [
-      {
-        protocol = "tcp"
-        port     = 5222
-      },
-    ]
-    private_ports = []
-  }
-}
-```
+- **`routed-prefix`（優先）**: 上流ルーターがゲスト用 prefix 全体をホストへ route する方式。Incus managed bridge に prefix を設定し、IPv6 NAT / forward は使わない。
+- **`l2-bridge`**: 複数 MAC と promiscuous mode が provider 仕様として明示的に保証される場合のみ（動作確認だけでは採用しない）。
 
-`public_ports`と`private_ports`は、使わない場合も`[]`を明記する。`port`には単一portのほか、`"49160-49200"`のような両端を含む範囲を指定できる。private portの`source`も必須で、同じIncus network全体を許可するときは`source = "network"`、範囲を限定するときはCIDRを指定する。guestからの外向き接続を拒否する場合は、`denied_egress`へ任意のIP address、IP range、またはnetwork prefixを指定する。managed bridgeのDHCP/DNSを残しつつ他guestへの通信を制限したいときは、bridge addressを拒否範囲から除外する。
+検証済み不採用・非対応の方針:
 
-同名ゲストを複数ホストに置くときも同じNixOS構成を使うが、シークレットは`HOST/GUEST`ごとに分ける。
-
-## ホストを追加する
-
-`HOST`について次を追加する。
-
-1. `hosts/HOST/configuration.nix`
-2. `hosts/HOST/disko.nix`
-3. `flake.nix`の`nixosConfigurations.HOST`
-4. `tofu/hosts/HOST.tfvars`
-
-必要に応じて`hardening.nix`、`kernel.nix`、`kernel.config`も置く。既存のホスト構成を複製する場合は、ディスク名、boot方式、kernel module、public IP、Incus subnetを対象ホストに合わせる。
-
-## ゲストを追加する
-
-`GUEST`について次を追加する。
-
-1. `guests/GUEST/configuration.nix`
-2. `flake.nix`の`nixosConfigurations.GUEST`
-3. 配置先の`tofu/hosts/HOST.tfvars`に`guests.GUEST`
-4. シークレットを使う場合はage identityを初期化し、暗号文を作成
+- **`routed-nic`**: Incus ACL 非対応のため不採用（IPv4/IPv6 でポリシー管理が分裂する）。
+- **OVN**: DB 喪失時に OpenTofu state・Incus DB・OVN DB の整合が崩れる運用コストが現行規模に見合わないため不採用。
+- NAT66、IPv6 network forward、provider 名による OpenTofu 分岐、動的 DHCPv6 PD の静的管理は行わない。
