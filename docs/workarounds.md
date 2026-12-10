@@ -113,13 +113,6 @@
 - **対応**: socket を `incusbr0.device` に依存させ、bridge 消失時も停止する。
 - **撤去条件**: Incus が bridge 起動を同期するか、receiver が bind 不要になったとき。
 
-### 月次 R2 バックアップでバケット確認を省略する
-
-- **箇所**: `modules/guest/backup.nix`
-- **理由**: アーカイブ用クレデンシャルにバケット作成・確認権限を与えない方針のため。
-- **対応**: `RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true` と `--config /dev/null` を指定して `rclone rcat` を実行する。
-- **撤去条件**: rclone / R2 の確認処理が最小権限方針と両立するようになったとき。
-
 ## Prosody / Web クライアント
 
 ### Prosody の `http_external_url` を明示する
