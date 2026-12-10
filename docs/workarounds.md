@@ -57,21 +57,6 @@
 - 対応: moduleが用意する`/etc/prosody/certs`を明示する。
 - 撤去条件: upstream moduleが証明書探索先を適切に設定するようになったとき。
 
-### Tuwunel 2.1.0を上流flakeからbuildする
-
-- 実装: `flake.nix`の`tuwunel` inputと`matrixTuwunelUpstream`
-- 理由: nixpkgsの`matrix-tuwunel`がまだ1.9.4のため、2.1.0の上流package定義を一時的に使用する。
-- 対応: v2.1.0のcommit `4b0d90d9743e3f084815b37dcd986bb7efcea1fd`と上流の依存lockを固定し、`tuwunel`ゲストの`services.matrix-tuwunel.package`へ適用する。nixpkgs 1.9.4向けのAWS-LC・jemalloc overrideは適用しない。
-- キャッシュ: 上流のsubstituter・公開鍵は追加しない。既存のCIでbuildし、自分のCachixへ署名付きclosureをpushする。`scripts/ci/install-nix.sh`は`accept-flake-config = false`を明示する。
-- 撤去条件: nixpkgsが2.1.0以降を提供し、必要なfeature（特にOIDC）とbuild・動作を確認できたとき。
-
-### Tuwunelの評価時Rust manifestをCachixへ追加する
-
-- 実装: `flake.nix`の`packages.x86_64-linux.tuwunel-rust-manifest`、`.github/workflows/build-cache.yml`の`Build closures`
-- 理由: 上流v2.1.0のFenix `fenix.stable`は、評価時に`channel-rust-1.97.1.toml`を取得して読む（IFD)。`max-jobs = 0`のゲストでは評価に失敗する。
-- 対応: 上流と同じRust 1.97.1のmanifestとhashを`fetchurl`で定義し、CIの`cache-roots`へ追加して既存の署名付きpushで配布する。
-- 撤去条件: sableをnixpkgsのpackageへ移行するか、上流のIFDが不要になり、このmanifestを明示的に配布せずビルド禁止のゲストを更新できることを確認したとき。
-
 ### update-flake時のkernel config生成で`preUnpack`を無効化する
 
 - 実装: `hosts/{aracha-ovh,mecha-vultr,tencha-conoha}/kernel.nix`の`generatedKernelConfig`
@@ -258,6 +243,7 @@
 
 次のworkaroundは現行構成から撤去済み。
 
+- Tuwunel 2.1.0の上流flakeビルドと評価時Rust manifestのCachix配布 — nixpkgsの`matrix-tuwunel`が2.1.0（`oidc`・`livekit`等の必要feature有効、`rustPlatform.buildRustPackage` + `cargoHash`構成）へ更新されたため撤去。
 - ゲスト通話ルームの参加状態はstate event互換を維持する — ゲスト通話を`meet.odarah.org`（LiveKit Meet）へ移行し、`tuwunel-guest` / `guest.matrix.odarah.org`を廃止したため撤去。
 - Sableの検索辞書を同一オリジンから配信する — v26.11.5で上流がJieba辞書のダウンロードを廃止し、システムの単語分割へ移行したため撤去。
 - Sable 2.3.9のCargo vendor hash補正 — v26.11.0への更新に伴い、2.3.9限定のoverrideを撤去。sable v26.11でビルドを確認。

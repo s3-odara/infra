@@ -8,10 +8,6 @@
     # Stable-release policy and approved exceptions: docs/operations.md.
     sable-next.url = "git+https://git.sable.moe/SableClient/sable-next?ref=refs/tags/v26.12.3&rev=f707103f1fa9357d946a8e1463277c4b37948dab&shallow=1";
 
-    # Temporary until nixpkgs packages 2.1.0. Keep upstream's own dependency pins.
-    # Build in our CI; do not add upstream's binary caches or trusted keys.
-    tuwunel.url = "git+https://github.com/matrix-construct/tuwunel?ref=refs/tags/v2.1.0&rev=4b0d90d9743e3f084815b37dcd986bb7efcea1fd&shallow=1";
-
     disko = {
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -35,7 +31,6 @@
       nixos-images,
       sable-next,
       sops-nix,
-      tuwunel,
       ...
     }:
     let
@@ -45,12 +40,6 @@
       nixStoreDedup =
         nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/nix-store-dedup/package.nix
           { };
-
-      matrixTuwunelUpstream =
-        { pkgs, ... }:
-        {
-          services.matrix-tuwunel.package = tuwunel.packages.${pkgs.stdenv.hostPlatform.system}.default;
-        };
 
       kexecInstaller =
         (nixpkgs.lib.nixosSystem {
@@ -97,12 +86,6 @@
         shfmt = nixpkgs.legacyPackages.x86_64-linux.shfmt;
         sygnal = nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/sygnal/package.nix { };
         sops = nixpkgs.legacyPackages.x86_64-linux.sops;
-        # Cache tuwunel 2.1.0's IFD input for build-disabled guests.
-        # Keep the Rust version and hash in sync with the pinned upstream flake.
-        tuwunel-rust-manifest = nixpkgs.legacyPackages.x86_64-linux.fetchurl {
-          url = "https://static.rust-lang.org/dist/channel-rust-1.97.1.toml";
-          hash = "sha256-A1abGIbOtcBSdrUMhDGrER3pRM1hQP4fp9gh3Y4PKc8=";
-        };
         web-client-html =
           nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/web-client-html/package.nix
             { };
@@ -188,7 +171,6 @@
             sops-nix.nixosModules.sops
             ./modules/guest
             ./modules/guest/secrets.nix
-            matrixTuwunelUpstream
             ./guests/tuwunel/configuration.nix
           ];
         };
