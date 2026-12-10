@@ -44,8 +44,13 @@ repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 
 cd -- "$repo_root"
 
+nix_args=()
+if [[ -n ${GH_TOKEN:-} ]]; then
+  nix_args+=(--option access-tokens "github.com=$GH_TOKEN")
+fi
+
 log "Updating flake inputs"
-nix flake update
+nix "${nix_args[@]}" flake update
 
 shopt -s nullglob
 kernel_configs=(hosts/*/kernel.config)
@@ -53,7 +58,7 @@ kernel_configs=(hosts/*/kernel.config)
 for config_file in "${kernel_configs[@]}"; do
   configuration=$(basename "$(dirname "$config_file")")
   log "Regenerating $config_file"
-  generated=$(nix build --no-link --print-out-paths \
+  generated=$(nix "${nix_args[@]}" build --no-link --print-out-paths \
     "git+file://$repo_root#nixosConfigurations.$configuration.config.system.build.kernelConfig")
   install -m 0644 "$generated" "$config_file"
 done
