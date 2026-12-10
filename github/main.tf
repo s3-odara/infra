@@ -1,5 +1,6 @@
 locals {
   repository = "infra"
+  cachix     = jsondecode(file("${path.module}/../cachix.json"))
 }
 
 resource "github_repository_ruleset" "main" {
@@ -110,11 +111,11 @@ resource "github_actions_variable" "update_app_client_id" {
 resource "github_actions_variable" "cachix_cache_name" {
   repository    = local.repository
   variable_name = "CACHIX_CACHE_NAME"
-  value         = "s3-odara"
+  value         = local.cachix.cache_name
 }
 
 resource "github_actions_variable" "cachix_public_key" {
   repository    = local.repository
   variable_name = "CACHIX_PUBLIC_KEY"
-  value         = "s3-odara.cachix.org-1:eghgfpDCkVI80Zg01X97Q795Y29YPXovtLvB2ZAT1Lg="
+  value         = local.cachix.public_key
 }
