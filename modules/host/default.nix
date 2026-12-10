@@ -116,16 +116,17 @@ let
       printf '%s %s %s %s\n' "$unallocated" "$device_size" "$metadata_used" "$metadata_size"
     '';
   };
+  notifyNtfy = pkgs.callPackage ../../packages/notify-ntfy/package.nix { };
   storageMonitor = pkgs.writeShellApplication {
     name = "host-storage-monitor";
     runtimeInputs = with pkgs; [
       btrfsRootUsage
       coreutils
-      curl
       gawk
       incus
       inetutils
       jq
+      notifyNtfy
       sops
     ];
     text = builtins.readFile ./storage-monitor.sh;
@@ -158,6 +159,7 @@ let
       gnugrep
       incus
       inetutils
+      notifyNtfy
       sops
       systemd
     ];
@@ -521,6 +523,7 @@ in
     serviceConfig = hostOneshotHardening // {
       Type = "oneshot";
       ExecStart = lib.getExe healthMonitor;
+      StateDirectory = "host-health-monitor";
       SupplementaryGroups = [
         "chrony"
         "systemd-journal"

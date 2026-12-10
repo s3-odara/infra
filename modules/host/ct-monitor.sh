@@ -97,17 +97,10 @@ if [[ -s $violations_file ]]; then
 
   topic=$(SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt sops decrypt \
     --extract '["ntfy_topic"]' "$CT_MONITOR_SECRET_FILE")
-  encoded_topic=$(jq -rn --arg topic "$topic" '$topic | @uri')
-  http_status=$(curl --silent --show-error --output /dev/null \
-    --connect-timeout 5 --max-time 15 \
-    --retry 3 --retry-delay 5 --retry-max-time 60 --retry-all-errors \
-    --write-out '%{http_code}' \
-    --header "Title: Certificate Transparency warning: $(hostname --short)" \
-    --header 'Priority: 5' \
-    --header 'Tags: warning' \
-    --data-binary 'odarah.orgで想定外の証明書発行を検出しました。' \
-    "https://ntfy.sh/$encoded_topic")
-  [[ $http_status =~ ^2[0-9]{2}$ ]]
+  notify-ntfy \
+    --topic-file <(printf '%s\n' "$topic") \
+    --title "Certificate Transparency warning: $(hostname --short)" \
+    -- 'odarah.orgで想定外の証明書発行を検出しました。'
   exit 0
 fi
 

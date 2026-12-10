@@ -39,12 +39,7 @@ done < <(incus list --project "$project" --format csv --columns n)
 topic=$(SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt sops decrypt \
   --extract '["ntfy_topic"]' "$STORAGE_MONITOR_SECRET_FILE")
 printf -v message '%s\n' "${alerts[@]}"
-
-curl --silent --show-error --fail --output /dev/null \
-  --connect-timeout 5 --max-time 15 \
-  --retry 3 --retry-delay 5 --retry-max-time 60 --retry-all-errors \
-  --header "Title: Storage usage warning: $(hostname --short)" \
-  --header "Priority: 5" \
-  --header "Tags: warning" \
-  --data-binary "$message" \
-  "https://ntfy.sh/$topic"
+notify-ntfy \
+  --topic-file <(printf '%s\n' "$topic") \
+  --title "Storage usage warning: $(hostname --short)" \
+  -- "$message"

@@ -8,6 +8,7 @@
 }:
 
 let
+  notifyNtfy = pkgs.callPackage ../../packages/notify-ntfy/package.nix { };
   odarahHost = "odarah.org";
   matrixHost = "matrix.odarah.org";
   cinnyHost = "cinny.matrix.odarah.org";
@@ -134,17 +135,9 @@ in
       LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
       ExecStopPost = pkgs.writeShellScript "notify-acme-failure" ''
         if [ "$SERVICE_RESULT" != "success" ]; then
-          topic="$(<"$CREDENTIALS_DIRECTORY/ntfy-topic")"
-          ${pkgs.curl}/bin/curl \
-            --silent \
-            --show-error \
-            --fail \
-            --output /dev/null \
-            --max-time 15 \
-            --header "Priority: 5" \
-            --header "Tags: warning" \
-            --data-binary 'nginx のTLS証明書更新が失敗しました。' \
-            "https://ntfy.sh/$topic" || true
+          ${notifyNtfy}/bin/notify-ntfy \
+            --topic-file "$CREDENTIALS_DIRECTORY/ntfy-topic" \
+            -- 'nginx のTLS証明書更新が失敗しました。' || true
         fi
       '';
     };

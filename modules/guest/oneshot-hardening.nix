@@ -51,6 +51,6 @@ in
     DynamicUser = true;
     MemoryMax = "64M";
     TasksMax = 32;
-    TimeoutStartSec = "30s";
+    TimeoutStartSec = "90s";
   };
 }

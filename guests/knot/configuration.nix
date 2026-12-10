@@ -8,23 +8,11 @@
 let
   maintenanceSchedule = import ../../modules/maintenance-schedule.nix;
   oneshotHardening = import ../../modules/guest/oneshot-hardening.nix;
+  notifyNtfy = pkgs.callPackage ../../packages/notify-ntfy/package.nix { };
   forwardZone = ./zones/odarah.org.zone;
   reverseZone = ./zones/173.184.235.15.in-addr.arpa.zone;
   acmeZone = ./zones/_acme-challenge.odarah.org.zone;
   backupDirectory = "/var/lib/knot/backup";
-  backupFailureNotifier = pkgs.writeShellScript "notify-backup-failure" ''
-    topic="$(<"$CREDENTIALS_DIRECTORY/ntfy-topic")"
-    ${pkgs.curl}/bin/curl \
-      --silent \
-      --show-error \
-      --fail \
-      --output /dev/null \
-      --max-time 15 \
-      --header "Priority: 5" \
-      --header "Tags: warning" \
-      --data-binary "Knot backup failed" \
-      "https://ntfy.sh/$topic"
-  '';
   dnssecHealthCheck = pkgs.writeShellScript "check-knot-dnssec-health" ''
     set -euo pipefail
 
@@ -33,19 +21,6 @@ let
         ${pkgs.gnused}/bin/sed 's/^\[[^]]*\] //' |
         ${pkgs.ldns.examples}/bin/ldns-verify-zone -e P4D
     done
-  '';
-  dnssecFailureNotifier = pkgs.writeShellScript "notify-dnssec-failure" ''
-    topic="$(<"$CREDENTIALS_DIRECTORY/ntfy-topic")"
-    ${pkgs.curl}/bin/curl \
-      --silent \
-      --show-error \
-      --fail \
-      --output /dev/null \
-      --max-time 15 \
-      --header "Priority: 5" \
-      --header "Tags: warning" \
-      --data-binary "Knot DNSSEC signing health check failed" \
-      "https://ntfy.sh/$topic"
   '';
 
   matrixAcmeUpdateOwners = [
@@ -264,7 +239,7 @@ in
     "backup-failure-notify@".serviceConfig = oneshotHardening.notification // {
       Type = "oneshot";
       LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
-      ExecStart = backupFailureNotifier;
+      ExecStart = "${notifyNtfy}/bin/notify-ntfy --topic-file %d/ntfy-topic -- \"Knot backup failed\"";
     };
 
     "restic-backups-knot" = {
@@ -341,7 +316,7 @@ in
     knot-dnssec-failure-notify.serviceConfig = oneshotHardening.notification // {
       Type = "oneshot";
       LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
-      ExecStart = dnssecFailureNotifier;
+      ExecStart = "${notifyNtfy}/bin/notify-ntfy --topic-file %d/ntfy-topic -- \"Knot DNSSEC signing health check failed\"";
     };
   };
 
