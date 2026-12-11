@@ -48,7 +48,7 @@ function is_expected(k, s, suc, u, au, e,    is_daemon, is_guest) {
       nix_exe(e, "dbus-broker-[^/]+/bin/dbus-broker(-launch)?$") || \
       (is_daemon && ( \
         nix_exe(e, "incus-[^/]+/bin/incusd$") || \
-        nix_exe(e, "erlang-[^/]+/lib/erlang/erts-[^/]+/bin/beam\\.smp$"))))
+        (is_guest && nix_exe(e, "erlang-[^/]+/lib/erlang/erts-[^/]+/bin/beam\\.smp$")))))
   }
 
   if (k == "kernel_exploit_attempt") {
@@ -65,19 +65,21 @@ function is_expected(k, s, suc, u, au, e,    is_daemon, is_guest) {
 
   if (k == "packet_sniff") {
     return is_daemon && ( \
-      nix_exe(e, "dhcpcd-[^/]+/bin/dhcpcd$") || \
+      (is_guest && nix_exe(e, "dhcpcd-[^/]+/bin/dhcpcd$")) || \
       nix_exe(e, "systemd-[^/]+/lib/systemd/systemd-networkd$"))
   }
 
   if (k == "container_escape") {
-    return nix_exe(e, "systemd-[^/]+/(lib/systemd/|bin/systemd-machine-id-setup$)") || \
+    return nix_exe(e, "systemd-[^/]+/lib/systemd/") || \
       (is_daemon && ( \
         nix_exe(e, "incus-[^/]+/bin/incusd$") || \
         nix_exe(e, "lxcfs-[^/]+/bin/lxcfs$") || \
         nix_exe(e, "fuse-[^/]+/bin/fusermount3$") || \
         nix_exe(e, "nix-[^/]+/bin/nix$") || \
         nix_exe(e, "util-linux-[^/]+/bin/u?mount$") || \
-        (is_guest && nix_exe(e, "sops-install-secrets-[^/]+/bin/sops-install-secrets$")))) || \
+        (is_guest && ( \
+          nix_exe(e, "systemd-[^/]+/bin/systemd-machine-id-setup$") || \
+          nix_exe(e, "sops-install-secrets-[^/]+/bin/sops-install-secrets$"))))) || \
       (s == "chroot" && nix_exe(e, "openssh-[^/]+/libexec/sshd-auth$"))
   }
 
