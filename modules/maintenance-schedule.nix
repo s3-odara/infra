@@ -59,13 +59,13 @@
       calendar = "*-*-* 04:00:00 Asia/Tokyo";
       delay = "15m";
     };
-    hostUpgrade = {
-      calendar = "*-*-* 04:20:00 Asia/Tokyo";
-      delay = "3m";
-    };
     guestUpgrade = {
-      calendar = "*-*-* 04:35:00 Asia/Tokyo";
+      calendar = "*-*-* 04:20:00 Asia/Tokyo";
       delay = "15m";
+    };
+    hostUpgrade = {
+      calendar = "*-*-* 04:45:00 Asia/Tokyo";
+      delay = "3m";
     };
     guestJournalVacuum = {
       calendar = "*-*-* 05:05:00 Asia/Tokyo";

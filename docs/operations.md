@@ -11,7 +11,7 @@
 
 ## デプロイの挙動と低メモリ転送
 
-- **`just upgrade-host`**: GitHub `main` の最新スナップショットへ `nixos-rebuild boot` を実行し、kernel / initrd / kernel-modules に差分がなければそのまま `switch`、差分があれば再起動を促す。
+- **`just upgrade-host`**: GitHub `main` の最新スナップショットへ `nixos-rebuild switch` を実行する。
 - **`just upgrade-guests [GUEST...]`**: GitHub `main` の単一コミットへ固定し、対象全ゲストの closure を事前フェッチ（キャッシュ欠落時は全件中断）してから一括適用する。
 - **ゲストの直接転送（キャッシュ未反映・低メモリ環境）**: ゲストに SSH サーバーはないため、管理端末でビルドして Incus ホスト経由でゲストの root `nix-store` へ差分転送・アクティベートする。
   ```bash

@@ -1,4 +1,5 @@
 {
+  config,
   configurationName,
   lib,
   pkgs,
@@ -183,15 +184,23 @@ in
   };
 
   system.autoUpgrade = {
-    enable = true;
+    operation = "boot";
+    allowReboot = false;
     dates = maintenanceSchedule.daily.hostUpgrade.calendar;
-    flake = "github:s3-odara/infra#${configurationName}";
-    upgrade = false;
-    allowReboot = true;
     randomizedDelaySec = maintenanceSchedule.daily.hostUpgrade.delay;
-    fixedRandomDelay = true;
-    persistent = false;
   };
+
+  # Reboot on any host generation change (not just kernel/initrd/modules) so
+  # Incus/LXC/lxcfs, locked audit rules, and guest containers all restart cleanly.
+  systemd.services.nixos-upgrade.postStart = ''
+    set -euo pipefail
+    booted="$(${pkgs.coreutils}/bin/readlink -f /run/booted-system)"
+    built="$(${pkgs.coreutils}/bin/readlink -f /nix/var/nix/profiles/system)"
+
+    if [ "$booted" != "$built" ]; then
+      ${config.systemd.package}/bin/shutdown -r +1
+    fi
+  '';
 
   environment.systemPackages = with pkgs; [
     git
