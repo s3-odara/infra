@@ -153,8 +153,8 @@ let
     chmod -R u+w "$out"
     ${pkgs.findutils}/bin/find "$out" -type f \( -name '*.gz' -o -name '*.br' \) -delete
     # Keep the separate gate for Cinny's runtime-injected drag style.
-    printf '%s  %s\n' ad7f33d49568e5ad658056cc64d362d3c3c4e37de1b6f1f85e81d1a0215090f2 "$out/assets/index-DbVdxTLv.js" | ${pkgs.coreutils}/bin/sha256sum -c -
-    substituteInPlace "$out/assets/index-DbVdxTLv.js" \
+    printf '%s  %s\n' d72f255683f276334919c82981928bc66cd78980f1c0055f505b94f49ff7e875 "$out/assets/index-CrhIbEmH.js" | ${pkgs.coreutils}/bin/sha256sum -c -
+    substituteInPlace "$out/assets/index-CrhIbEmH.js" \
       --replace-fail \
         'document.head.appendChild(t),(e=t.sheet)===null||e===void 0||e.insertRule("* { pointer-events: none !important; }")' \
         't.textContent="* { pointer-events: none !important; }",document.head.appendChild(t)'
