@@ -82,7 +82,8 @@ in
 
       # Attack detection: container escape and mount/namespace manipulation.
       # Skip systemd-executor's unit-sandboxing mounts (~60% of audit volume).
-      # With rules locked (-e 2), rebootless systemd upgrades drop this exclusion until reboot.
+      # Host auto-upgrades reboot on generation changes so this locked (-e 2)
+      # exclusion stays aligned with the running systemd store path.
       (syscall "mount,umount2" "-F exe!=${pkgs.systemd}/lib/systemd/systemd-executor" "container_escape")
       (syscall "pivot_root,chroot" "" "container_escape")
       (syscall "unshare,setns" loggedIn "namespace_change")
