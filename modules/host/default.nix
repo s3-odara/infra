@@ -202,6 +202,13 @@ in
     fi
   '';
 
+  systemd.timers.logrotate.timerConfig = {
+    Persistent = false;
+    RandomizedDelaySec = "1h";
+    FixedRandomDelay = true;
+    AccuracySec = "1s";
+  };
+
   environment.systemPackages = with pkgs; [
     git
     just
