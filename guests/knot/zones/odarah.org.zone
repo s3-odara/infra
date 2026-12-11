@@ -42,11 +42,11 @@ _xmpps-server._tcp.xmpp.odarah.org. 3600 IN SRV 20 5 5270 xmpp.odarah.org.
 conference.xmpp.odarah.org. 3600 IN A 15.235.184.173
 _xmpp-server._tcp.conference.xmpp.odarah.org. IN SRV 30 5 5269 xmpp.odarah.org.
 _xmpps-server._tcp.conference.xmpp.odarah.org. 3600 IN SRV 20 5 5270 xmpp.odarah.org.
-_443._tcp.xmpp.odarah.org. 300 IN TLSA 3 1 1 63b7ac93e4d7f23b04359d2892e3ead081d5fcf632bf266d099b3c351bca4b6e
-_5222._tcp.xmpp.odarah.org. 300 IN TLSA 3 1 1 63b7ac93e4d7f23b04359d2892e3ead081d5fcf632bf266d099b3c351bca4b6e
-_5223._tcp.xmpp.odarah.org. 300 IN TLSA 3 1 1 63b7ac93e4d7f23b04359d2892e3ead081d5fcf632bf266d099b3c351bca4b6e
-_5269._tcp.xmpp.odarah.org. 300 IN TLSA 3 1 1 63b7ac93e4d7f23b04359d2892e3ead081d5fcf632bf266d099b3c351bca4b6e
-_5270._tcp.xmpp.odarah.org. 300 IN TLSA 3 1 1 63b7ac93e4d7f23b04359d2892e3ead081d5fcf632bf266d099b3c351bca4b6e
+_443._tcp.xmpp.odarah.org. 300 IN TLSA 3 1 1 b28d146a7c48c9d6ed550b601266375f3659fce2992b7b169e601add4462d290
+_5222._tcp.xmpp.odarah.org. 300 IN TLSA 3 1 1 b28d146a7c48c9d6ed550b601266375f3659fce2992b7b169e601add4462d290
+_5223._tcp.xmpp.odarah.org. 300 IN TLSA 3 1 1 b28d146a7c48c9d6ed550b601266375f3659fce2992b7b169e601add4462d290
+_5269._tcp.xmpp.odarah.org. 300 IN TLSA 3 1 1 b28d146a7c48c9d6ed550b601266375f3659fce2992b7b169e601add4462d290
+_5270._tcp.xmpp.odarah.org. 300 IN TLSA 3 1 1 b28d146a7c48c9d6ed550b601266375f3659fce2992b7b169e601add4462d290
 share.xmpp.odarah.org. 3600 IN A 15.235.184.173
 odarah.org. 3600 IN CAA 0 issue "letsencrypt.org;accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/3653530941;validationmethods=dns-01"
 odarah.org. 3600 IN CAA 0 issuewild ";"
