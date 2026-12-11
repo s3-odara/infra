@@ -1,5 +1,4 @@
 {
-  configurationName,
   guestName,
   lib,
   pkgs,
@@ -39,14 +38,8 @@ in
   '';
 
   system.autoUpgrade = {
-    enable = true;
     dates = maintenanceSchedule.daily.guestUpgrade.calendar;
-    flake = "github:s3-odara/infra#${configurationName}";
-    upgrade = false;
-    allowReboot = false;
     randomizedDelaySec = maintenanceSchedule.daily.guestUpgrade.delay;
-    fixedRandomDelay = true;
-    persistent = false;
   };
 
   services.journald.upload = {

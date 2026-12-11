@@ -1,4 +1,8 @@
-{ lib, ... }:
+{
+  configurationName,
+  lib,
+  ...
+}:
 
 let
   maintenanceSchedule = import ./maintenance-schedule.nix;
@@ -35,6 +39,13 @@ in
     AccuracySec = "1s";
   };
 
+  system.autoUpgrade = {
+    enable = true;
+    flake = "github:s3-odara/infra#${configurationName}";
+    upgrade = false;
+    fixedRandomDelay = true;
+    persistent = false;
+  };
   systemd.timers.nixos-upgrade.timerConfig.AccuracySec = "1s";
 
   services.fstrim.enable = false;

@@ -139,15 +139,13 @@ upgrade-host:
     infra_prefetch_github_main || { echo "upgrade-host: failed to prefetch GitHub main snapshot" >&2; exit 1; }
     echo "Using GitHub main commit $main_commit from $main_source"
     flake="github:s3-odara/infra/$main_commit#$(hostname -s)"
-    doas nixos-rebuild boot --flake "$flake"
+    doas nixos-rebuild switch --flake "$flake"
 
-    booted="$(readlink /run/booted-system/{initrd,kernel,kernel-modules})"
-    built="$(readlink /nix/var/nix/profiles/system/{initrd,kernel,kernel-modules})"
+    booted="$(readlink -f /run/booted-system)"
+    built="$(readlink -f /nix/var/nix/profiles/system)"
 
-    if [[ "$booted" == "$built" ]]; then
-      doas nixos-rebuild switch --flake "$flake"
-    else
-      echo "Kernel, initrd, or kernel modules changed; reboot required."
+    if [[ "$booted" != "$built" ]]; then
+      echo "Host generation changed; reboot to apply kernel, systemd, or Incus/LXC updates."
     fi
 
 manage-secrets *args:
