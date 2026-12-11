@@ -18,7 +18,7 @@
 - **Incus の特権分離**: OpenTofu は `doas`（root）で実行し `tofu/` の state を root 所有とする。一方、ゲスト操作は非特権ユーザー `me`（UID 1000）と制限付きプロジェクト `user-1000`（`nesting=block`、`privilege=isolated`、managed device 限定、`incusbr0` と `default` プールのみ許可）で行う。`tofu` を `me` で直接実行すると state の所有者が混在する。
 - **ホスト・ゲストでのローカルビルド禁止**: 全環境で `max-jobs = 0`・`always-allow-substitutes = true` とし、ローカルビルドを行わない。closure は CI（Cachix）または管理端末から供給する。
 - **`me` を Nix `trusted-users` に入れない**: `trusted-users` はパスワードレス root 相当のため追加しない。管理端末からホストへ直接転送する場合は `nix copy --to ssh-ng://` ではなく、NAR を SSH 転送して root で `nix-store --import` する（[導入と運用](operations.md)）。
-- **モノリシックカーネルと auditd ロック**: ホストカーネルは `CONFIG_MODULES=n`（Clang 22 / `KMALLOC_PARTITION_TYPED`）で構築し、`auditd` は起動後に `-e 2` でロックする。**再起動なしで systemd を更新すると、`modules/host/audit.nix` にある `systemd-executor` の mount 除外ルールが次回再起動まで効かなくなる**。
+- **モノリシックカーネルと auditd ロック**: ホストカーネルは `CONFIG_MODULES=n`（Clang 22 / `KMALLOC_PARTITION_TYPED`）で構築し、`auditd` は起動後に `-e 2` でロックする。
 - **ゲストログ集約**: 各ゲストは `10.77.3.1:19532` のホスト `systemd-journal-remote` へ journal を送信する。送信元メタデータの偽装は可能だが、送信済みログをゲスト側から削除できない。
 
 ## Incus Network ACL の補集合設計

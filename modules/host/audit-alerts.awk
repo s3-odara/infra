@@ -1,10 +1,17 @@
 BEGIN {
-  split("proc_inject audit_tamper time_change fileless_exec kernel_exploit_attempt secrets_access packet_sniff container_escape", tmp)
+  INCUS_IDMAP_MIN_UID = 100000
+  INCUS_IDMAP_BASE = 1000000
+  INCUS_IDMAP_SIZE = 65536
+
+  split("proc_inject time_change fileless_exec kernel_exploit_attempt packet_sniff container_escape priv_esc namespace_change hostname_change", tmp)
   for (i in tmp) {
     watched[tmp[i]] = 1
   }
-  path_watch["secrets_access"] = 1
-  path_watch["audit_tamper"] = 1
+  split("secrets_access audit_tamper doas_exec doas_config identity persistence ssh_config pam_config sysctl_mod network_config", ptmp)
+  for (i in ptmp) {
+    path_watch[ptmp[i]] = 1
+    watched[ptmp[i]] = 1
+  }
   delete counts
   delete pending
   delete ev_other_subvol
@@ -32,6 +39,18 @@ function nix_exe(e, pat) {
   return e ~ ("^/nix/store/[^/]+-" pat)
 }
 
+function is_daemon_auid(au) {
+  return au == "4294967295"
+}
+
+function is_guest_uid(u) {
+  return u ~ /^[0-9]+$/ && u + 0 >= INCUS_IDMAP_MIN_UID
+}
+
+function is_guest_root_uid(uid_num) {
+  return uid_num >= INCUS_IDMAP_BASE && (uid_num - INCUS_IDMAP_BASE) % INCUS_IDMAP_SIZE == 0
+}
+
 function is_expected_avc(op, profile) {
   # Unprivileged Incus container systemd units probe restricted mounts under
   # their container AppArmor profile during startup and oneshot sandboxing.
@@ -39,8 +58,8 @@ function is_expected_avc(op, profile) {
 }
 
 function is_expected(k, s, suc, u, au, e,    is_daemon, is_guest) {
-  is_daemon = (au == "4294967295")
-  is_guest = (u ~ /^[0-9]+$/ && u + 0 >= 100000)
+  is_daemon = is_daemon_auid(au)
+  is_guest = is_guest_uid(u)
 
   if (k == "fileless_exec") {
     return s != "execveat" && ( \
@@ -83,7 +102,60 @@ function is_expected(k, s, suc, u, au, e,    is_daemon, is_guest) {
       (s == "chroot" && nix_exe(e, "openssh-[^/]+/libexec/sshd-auth$"))
   }
 
+  if (k == "priv_esc") {
+    # Suppress redundant setres*id from doas so each elevation alerts once on setuid.
+    return nix_exe(e, "openssh-[^/]+/libexec/sshd-session$") || \
+      nix_exe(e, "systemd-[^/]+/lib/systemd/systemd-executor$") || \
+      (s ~ /^setres[ug]id$/ && nix_exe(e, "doas-[^/]+/bin/doas$"))
+  }
+
+  if (k == "namespace_change") {
+    return nix_exe(e, "systemd-[^/]+/lib/systemd/systemd-executor$") || \
+      (is_daemon && is_guest && ( \
+        nix_exe(e, "nix-[^/]+/bin/nix$") || \
+        (s == "setns" && nix_exe(e, "systemd-[^/]+/lib/systemd/systemd$")) || \
+        nix_exe(e, "systemd-[^/]+/bin/systemd-machine-id-setup$")))
+  }
+
+  if (k == "hostname_change") {
+    return s == "sethostname" && is_daemon && is_guest && ( \
+      nix_exe(e, "incus-[^/]+/bin/incusd$") || \
+      nix_exe(e, "systemd-[^/]+/lib/systemd/systemd$"))
+  }
+
   return 0
+}
+
+function check_exec(s, suc, u, au, c, e,    uid_num, is_daemon, is_guest, is_nonroot_service) {
+  if (suc != "yes") {
+    return
+  }
+  is_daemon = is_daemon_auid(au)
+  is_guest = is_guest_uid(u)
+
+  # Fail closed if exe is missing on a successful execve.
+  if (e !~ /^\/nix\/store\//) {
+    if (e ~ /^\/run\/wrappers\/wrappers\.[^\/]+\/(doas|unix_chkpwd|newuidmap|newgidmap)$/) {
+      return
+    }
+    if (!is_daemon && !is_guest && e ~ /^\/home\/me\/infra\/tofu\/\.terraform\/providers\//) {
+      return
+    }
+    record_syscall("untrusted_exec", s, c, e)
+    return
+  }
+
+  # Match comm rather than exe so NixOS shebang wrappers (whose comm is the
+  # script basename) do not trigger. sh (eturnal/Erlang startup) and curl
+  # (tuwunel/sygnal) are excluded to avoid routine service noise.
+  if (u ~ /^[0-9]+$/) {
+    uid_num = u + 0
+    is_nonroot_service = (is_guest && !is_guest_root_uid(uid_num)) || \
+      (!is_guest && uid_num > 0 && is_daemon)
+    if (is_nonroot_service && c ~ /^(bash|dash|zsh|ash|nc|ncat|socat|wget|ssh|scp|sftp|python|python3|perl|ruby)$/) {
+      record_syscall("suspicious_exec", s, c, e)
+    }
+  }
 }
 
 function record(kind, detail) {
@@ -122,6 +194,10 @@ function record_syscall(kind, s, c, e) {
 
   if ($0 ~ /^type=SYSCALL /) {
     key = field($0, "key")
+    if (key == "exec") {
+      check_exec(field($0, "SYSCALL"), field($0, "success"), field($0, "uid"), field($0, "auid"), field($0, "comm"), field($0, "exe"))
+      next
+    }
     if (!(key in watched)) {
       next
     }

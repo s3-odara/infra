@@ -1,7 +1,6 @@
 {
   config,
   lib,
-  pkgs,
   ...
 }:
 
@@ -33,9 +32,9 @@ in
     enable = true;
     settings = {
       log_format = "ENRICHED";
-      # 20 MiB * 40 = 800 MiB (~14 days uncompressed; ~100-150 MiB on Btrfs zstd).
+      # 20 MiB * 60 = 1200 MiB (~16 days uncompressed; ~150-200 MiB on Btrfs zstd).
       max_log_file = 20;
-      num_logs = 40;
+      num_logs = 60;
       max_log_file_action = "ROTATE";
       flush = "INCREMENTAL_ASYNC";
       freq = 50;
@@ -81,17 +80,13 @@ in
       )
 
       # Attack detection: container escape and mount/namespace manipulation.
-      # Skip systemd-executor's unit-sandboxing mounts (~60% of audit volume).
-      # Host auto-upgrades reboot on generation changes so this locked (-e 2)
-      # exclusion stays aligned with the running systemd store path.
-      (syscall "mount,umount2" "-F exe!=${pkgs.systemd}/lib/systemd/systemd-executor" "container_escape")
-      (syscall "pivot_root,chroot" "" "container_escape")
+      (syscall "mount,umount2,pivot_root,chroot" "" "container_escape")
       (syscall "unshare,setns" loggedIn "namespace_change")
       (syscall "unshare,setns" incusGuest "namespace_change")
 
       # Privilege escalation (hosts use doas with sudo disabled).
-      (watchFile "x" "priv_esc" "/run/wrappers/bin/doas")
-      (watchFile "wa" "priv_esc" "/etc/doas.conf")
+      (watchFile "x" "doas_exec" "/run/wrappers/bin/doas")
+      (watchFile "wa" "doas_config" "/etc/doas.conf")
       (syscall "setuid,setgid,setreuid,setregid,setresuid,setresgid" loggedIn "priv_esc")
       (syscall "chmod,fchmod,fchmodat,chown,fchown,fchownat,lchown" loggedIn "perm_mod")
 
@@ -108,7 +103,7 @@ in
 
       # Lateral movement: packet sniffing sockets (AF_PACKET = 17) and hostname changes.
       (syscall "socket" "-F a0=17" "packet_sniff")
-      (syscall "sethostname,setdomainname" "" "network_mod")
+      (syscall "sethostname,setdomainname" "" "hostname_change")
 
       # Reconnaissance: permission-denied file probing by logged-in sessions
       # and unprivileged Incus container processes.
@@ -142,8 +137,8 @@ in
         "/etc/gshadow"
       ])
       (watchDir "wa" "pam_config" "/etc/pam.d")
-      (watchFile "wa" "network_mod" "/etc/hosts")
-      (watchDir "wa" "network_mod" "/etc/systemd/network")
+      (watchFile "wa" "network_config" "/etc/hosts")
+      (watchDir "wa" "network_config" "/etc/systemd/network")
       (watchDir "wa" "sysctl_mod" "/etc/sysctl.d")
       (watchDir "wa" "persistence" [
         "/etc/systemd/system"

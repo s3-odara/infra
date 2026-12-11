@@ -49,12 +49,6 @@ in
   systemd.timers.nixos-upgrade.timerConfig.AccuracySec = "1s";
 
   services.fstrim.enable = false;
-  systemd.timers.logrotate.timerConfig = {
-    Persistent = false;
-    RandomizedDelaySec = "1h";
-    FixedRandomDelay = true;
-    AccuracySec = "1s";
-  };
 
   services.journald.settings.Journal = {
     SystemMaxUse = "200M";

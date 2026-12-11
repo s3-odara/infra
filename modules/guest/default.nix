@@ -32,6 +32,9 @@ in
   boot.isContainer = true;
   # Incus guests are managed through incus exec and have no usable /dev/console.
   systemd.services.console-getty.enable = false;
+  # Guests log to journald (uploaded to the host) or rotate their own access
+  # logs (Caddy) and do not run sshd/getty, so logrotate is unnecessary.
+  services.logrotate.enable = false;
   # Use only the init update from lxc-container.nix; the rest is for building LXC images.
   system.build.installBootLoader = pkgs.writeShellScript "install-lxc-init" ''
     ${pkgs.coreutils}/bin/ln -fs "$1/init" /sbin/init
