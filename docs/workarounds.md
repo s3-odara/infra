@@ -90,13 +90,6 @@
 - **対応**: 起動前に `knotc conf-check` を実行する。
 - **撤去条件**: シークレットを公開せずビルド時に検証できるようになったとき。
 
-### `nixos-images` の削除済み initrd オプションを回避する
-
-- **箇所**: `flake.nix`（`kexecInstaller`）, `modules/nixos-images/restore-remote-access.nix`
-- **理由**: nixpkgs で削除された `boot.initrd.systemd.enable` を `nixos-images` がまだ設定している。
-- **対応**: 上流モジュールを無効化し、remote-access service をローカル定義する。
-- **撤去条件**: 上流モジュールが現行 nixpkgs でビルドできるようになったとき。
-
 ## Incus・ネットワーク・バックアップ
 
 ### Incus provider の ACL 表現差を吸収する

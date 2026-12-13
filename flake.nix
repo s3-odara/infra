@@ -43,18 +43,19 @@
           system = "x86_64-linux";
           modules = [
             nixos-images.nixosModules.kexec-installer
-            {
-              disabledModules = [
-                (nixos-images.outPath + "/nix/restore-remote-access.nix")
-                (nixos-images.outPath + "/nix/zfs-minimal.nix")
-              ];
-              imports = [
-                nixos-images.nixosModules.noninteractive
-                ./modules/nixos-images/restore-remote-access.nix
-              ];
-              boot.supportedFilesystems.zfs = false;
-              system.kexec-installer.name = "nixos-kexec-installer-noninteractive";
-            }
+            nixos-images.nixosModules.noninteractive
+            (
+              { lib, pkgs, ... }:
+              {
+                # Keep out-of-tree filesystem modules (ZFS, bcachefs) out of the installer closure.
+                disabledModules = [
+                  (nixos-images.outPath + "/nix/zfs-minimal.nix")
+                ];
+                boot.kernelPackages = lib.mkForce pkgs.linuxPackages_latest;
+                boot.supportedFilesystems.bcachefs = false;
+                system.kexec-installer.name = "nixos-kexec-installer-noninteractive";
+              }
+            )
           ];
         }).config.system.build.kexecInstallerTarball;
       topology = builtins.fromJSON (builtins.readFile ./topology.json);
