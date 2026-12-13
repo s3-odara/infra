@@ -3,16 +3,17 @@
 NixOS ホスト上に Incus コンテナゲストを構築し、各ゲストへ NixOS 構成を適用するインフラ定義リポジトリ。
 
 ```text
-topology.json  ネットワーク・ホスト・ゲスト配置の正本（SSOT）
-hosts/         ホスト固有の NixOS 構成・カーネル設定
-guests/        ゲストごとの NixOS 構成
-modules/       ホスト・ゲスト共通モジュールおよび機能別モジュール
-packages/      カスタムパッケージ（overlay 経由で pkgs.infra.* として提供）
-tofu/          Incus リソース（network / profile / instance / ACL / forward / storage）
-cloudflare/    R2 月次アーカイブの Bucket Lock / Lifecycle
-github/        GitHub リポジトリ設定・ルールセット・環境
-secrets/       SOPS 暗号文（ホスト・ゲスト・GitHub App）
-scripts/       just および CI から呼ぶ補助スクリプト
+topology.json       ネットワーク・ホスト・ゲスト配置の正本（SSOT）
+non-public-ipv4.json 非公開 IPv4 遮断レンジの正本（Nix / OpenTofu 共通）
+hosts/              ホスト固有の NixOS 構成・カーネル設定
+guests/             ゲストごとの NixOS 構成
+modules/            ホスト・ゲスト共通モジュールおよび機能別モジュール
+packages/           カスタムパッケージ（overlay 経由で pkgs.infra.* として提供）
+tofu/               Incus リソース（network / profile / instance / ACL / forward / storage）
+cloudflare/         R2 バケット本体・公開無効化・Bucket Lock / Lifecycle
+github/             GitHub リポジトリ設定・ルールセット・環境
+secrets/            SOPS 暗号文（ホスト・ゲスト・GitHub App）
+scripts/            just および CI から呼ぶ補助スクリプト
 ```
 
 ## 基本コマンド
