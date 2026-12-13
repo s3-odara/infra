@@ -5,22 +5,69 @@ run "plan" {
 
   assert {
     condition = alltrue([
-      for name in keys(local.guests) : contains([
-        for rule in incus_network_acl.guest[name].egress : rule.destination
-      ], "169.254.0.0/16")
+      for name in keys(local.guests) : alltrue([
+        for denied in [
+          "10.0.0.0-10.77.2.255",
+          "10.77.4.0-10.255.255.255",
+          "100.64.0.0/10",
+          "169.254.0.0/16",
+          "172.16.0.0/12",
+          "192.168.0.0/16",
+          "224.0.0.0/4",
+          "240.0.0.0/4",
+          ] : contains([
+            for rule in incus_network_acl.guest[name].egress :
+            rule.destination if rule.action == "drop"
+        ], denied)
+      ])
     ])
-    error_message = "Every guest must block link-local/metadata egress."
+    error_message = "Every guest must block link-local, RFC1918, CGNAT, multicast, and reserved egress."
   }
 
   assert {
     condition = alltrue([
-      for name in ["knot", "radicale", "wireguard"] :
+      for name in keys(local.guests) : alltrue([
+        for dev in incus_instance.guest[name].device :
+        dev.properties["security.ipv4_filtering"] == "true" &&
+        dev.properties["security.ipv6_filtering"] == "true"
+        if dev.name == "eth0"
+      ])
+    ])
+    error_message = "Every guest eth0 must enable IPv4 and IPv6 filtering."
+  }
+
+  assert {
+    condition = alltrue([
+      for dev in incus_profile.default.device :
+      dev.properties["security.ipv4_filtering"] == "true" &&
+      dev.properties["security.ipv6_filtering"] == "true" &&
+      dev.properties["security.acls.default.ingress.action"] == "reject" &&
+      dev.properties["security.acls.default.egress.action"] == "drop"
+      if dev.name == "eth0"
+    ])
+    error_message = "Default profile eth0 must fail closed with IP filtering and default-deny ACL actions."
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["knot", "radicale"] :
       !contains(keys(local.guests), name) || contains([
         for rule in incus_network_acl.guest[name].egress :
         rule.destination if rule.action == "drop"
       ], "${cidrhost(local.network_ipv4, 2)}-${cidrhost(local.network_ipv4, -1)}")
     ])
     error_message = "Isolated guests must not initiate connections to other bridge guests."
+  }
+
+  assert {
+    condition = !contains(keys(local.guests), "wireguard") || toset(local.guest_allowed_bridge_ids["wireguard"]) == toset(concat(
+      [1],
+      [
+        for name, guest in local.guests : guest.host_id
+        if name != "wireguard" && length(guest.public_ports) > 0
+      ],
+    ))
+    error_message = "WireGuard may only hairpin to public-facing guests and must block all private-only backends."
   }
 
   assert {

@@ -33,8 +33,9 @@ resource "incus_profile" "default" {
     name = "eth0"
     type = "nic"
 
-    properties = {
-      network = incus_network.incusbr0.name
-    }
+    properties = merge(local.base_eth0_properties, {
+      "security.acls"                       = incus_network_acl.default_deny.name
+      "security.acls.default.egress.action" = "drop"
+    })
   }
 }

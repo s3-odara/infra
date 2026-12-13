@@ -37,13 +37,10 @@ resource "incus_instance" "guest" {
     name = "eth0"
     type = "nic"
 
-    properties = {
-      network                                = incus_network.incusbr0.name
-      "ipv4.address"                         = each.value.ipv4
-      "security.ipv4_filtering"              = "true"
-      "security.acls"                        = incus_network_acl.guest[each.key].name
-      "security.acls.default.ingress.action" = "reject"
-      "security.acls.default.egress.action"  = "allow"
-    }
+    properties = merge(local.base_eth0_properties, {
+      "ipv4.address"                        = each.value.ipv4
+      "security.acls"                       = incus_network_acl.guest[each.key].name
+      "security.acls.default.egress.action" = "allow"
+    })
   }
 }
