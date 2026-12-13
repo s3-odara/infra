@@ -14,6 +14,13 @@ in
   users.mutableUsers = false;
   users.allowNoPasswordLogin = true;
   nix.channel.enable = false;
+  # nix.channel.enable = false leaves pre-existing channel state from base images,
+  # causing switch warnings and pinning old channel stores from GC.
+  systemd.tmpfiles.rules = [
+    "r /root/.nix-channels - - - - -"
+    "R /root/.nix-defexpr/channels - - - - -"
+    "R /nix/var/nix/profiles/per-user/root/channels* - - - - -"
+  ];
   boot.tmp.cleanOnBoot = true;
 
   nix.settings = {
