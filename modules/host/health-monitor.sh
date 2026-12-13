@@ -94,6 +94,7 @@ if ! chronyc -n waitsync 1 1 >/dev/null 2>&1; then
   alerts+=("chrony: not synchronized or remaining correction exceeds 1 second")
 fi
 
+audit_lookback_seconds=60
 audit_logs=()
 shopt -s nullglob
 rotated_candidates=(/var/log/audit/audit.log.[0-9]*)
@@ -103,7 +104,7 @@ if ((${#rotated_candidates[@]})); then
   while IFS= read -r rotated; do
     [[ $rotated =~ \.[0-9]+$ && -r $rotated ]] || continue
     mtime=$(stat -c %Y "$rotated" 2>/dev/null) || continue
-    if ((mtime >= cutoff)); then
+    if ((mtime >= cutoff - audit_lookback_seconds)); then
       audit_logs+=("$rotated")
     fi
   done < <(printf '%s\n' "${rotated_candidates[@]}" | sort -Vr)
@@ -114,7 +115,7 @@ else
   alerts+=("audit: /var/log/audit/audit.log is missing or unreadable")
 fi
 if ((${#audit_logs[@]})); then
-  audit_alerts=$(LC_ALL=C awk -v cutoff="$cutoff" -v until="$window_end" -f "$AUDIT_ALERTS_AWK" "${audit_logs[@]}")
+  audit_alerts=$(audit-alerts --cutoff "$cutoff" --until "$window_end" --lookback "$audit_lookback_seconds" "${audit_logs[@]}")
   if [[ -n $audit_alerts ]]; then
     alerts+=("high-severity audit events since ${since_iso}:" "$audit_alerts")
   fi
