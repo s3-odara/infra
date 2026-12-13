@@ -91,11 +91,12 @@ function is_expected(k, s, suc, u, au, e,    is_daemon, is_guest) {
   if (k == "container_escape") {
     return nix_exe(e, "systemd-[^/]+/lib/systemd/") || \
       (is_daemon && ( \
-        nix_exe(e, "incus-[^/]+/bin/incusd$") || \
-        nix_exe(e, "lxcfs-[^/]+/bin/lxcfs$") || \
-        nix_exe(e, "fuse-[^/]+/bin/fusermount3$") || \
         nix_exe(e, "nix-[^/]+/bin/nix$") || \
-        nix_exe(e, "util-linux-[^/]+/bin/u?mount$") || \
+        (!is_guest && ( \
+          nix_exe(e, "incus-[^/]+/bin/incusd$") || \
+          nix_exe(e, "lxcfs-[^/]+/bin/lxcfs$") || \
+          nix_exe(e, "fuse-[^/]+/bin/fusermount3$") || \
+          nix_exe(e, "util-linux-[^/]+/bin/u?mount$"))) || \
         (is_guest && ( \
           nix_exe(e, "systemd-[^/]+/bin/systemd-machine-id-setup$") || \
           nix_exe(e, "sops-install-secrets-[^/]+/bin/sops-install-secrets$"))))) || \

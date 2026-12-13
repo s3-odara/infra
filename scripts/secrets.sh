@@ -10,13 +10,22 @@ admin_pgp_fingerprint=$INFRA_ADMIN_PGP_FINGERPRINT
 target=
 workdir=
 remote_key=
+ssh_options=("${INFRA_SSH_BASE_OPTIONS[@]}")
+
+make_local_workdir() {
+  if [[ -d /dev/shm && -w /dev/shm ]]; then
+    mktemp -d /dev/shm/infra-secrets.XXXXXXXX
+  else
+    mktemp -d
+  fi
+}
 
 cleanup() {
   [[ -z $workdir ]] || rm -rf -- "$workdir"
   if [[ -n $remote_key && -n $target ]]; then
     # remote_key is generated remotely and validated before assignment.
     # shellcheck disable=SC2029
-    ssh "$target" "rm -f -- '$remote_key'" >/dev/null 2>&1 || true
+    ssh "${ssh_options[@]}" "$target" "rm -f -- '$remote_key'" >/dev/null 2>&1 || true
   fi
 }
 trap cleanup EXIT
@@ -52,7 +61,7 @@ host_command() {
   else
     # Callers only pass fixed commands and validated names.
     # shellcheck disable=SC2029
-    ssh "$target" "$@"
+    ssh "${ssh_options[@]}" "$target" "$@"
   fi
 }
 
@@ -67,11 +76,13 @@ directory=/var/lib/sops-nix
 destination="$directory/key.txt"
 install -d -o root -g root -m 0700 "$directory"
 temporary=$(mktemp "$directory/.key.txt.XXXXXX")
-trap 'rm -f "$temporary"' EXIT
-if [ "$#" -eq 0 ]; then
+source_file=${1:-}
+trap 'rm -f -- "$temporary" ${source_file:+"$source_file"}' EXIT
+if [ -z "$source_file" ]; then
   cat >"$temporary"
 else
-  cat "$1" >"$temporary"
+  cat "$source_file" >"$temporary"
+  rm -f -- "$source_file"
 fi
 test -s "$temporary"
 chown root:root "$temporary"
@@ -80,7 +91,7 @@ ln "$temporary" "$destination" 2>/dev/null || {
   echo "age identity already exists: $destination" >&2
   exit 1
 }
-rm -f "$temporary"
+rm -f -- "$temporary"
 trap - EXIT
 EOF
   )
@@ -89,23 +100,21 @@ EOF
     if [[ -z $target ]]; then
       doas sh -c "$install_script" <"$key_file"
     else
-      remote_key=$(ssh "$target" 'umask 077; mktemp /tmp/infra-age-key.XXXXXXXX')
-      [[ $remote_key =~ ^/tmp/infra-age-key\.[A-Za-z0-9]+$ ]] ||
+      remote_key=$(ssh "${ssh_options[@]}" "$target" 'umask 077; if [ -d /dev/shm ] && [ -w /dev/shm ]; then mktemp /dev/shm/infra-age-key.XXXXXXXX; else mktemp /tmp/infra-age-key.XXXXXXXX; fi')
+      [[ $remote_key =~ ^(/dev/shm|/tmp)/infra-age-key\.[A-Za-z0-9]+$ ]] ||
         fail "invalid remote temporary path"
       # remote_key is generated remotely and restricted by the check above.
       # shellcheck disable=SC2029
-      ssh "$target" "cat >'$remote_key'" <"$key_file"
+      ssh "${ssh_options[@]}" "$target" "cat >'$remote_key'" <"$key_file"
       printf -v quoted_script "'%s'" "${install_script//\'/\'\\\'\'}"
-      ssh -t "$target" doas sh -c "$quoted_script" sh "$remote_key"
-      # shellcheck disable=SC2029
-      ssh "$target" "rm -f -- '$remote_key'"
+      ssh "${ssh_options[@]}" -t "$target" doas sh -c "$quoted_script" sh "$remote_key"
       remote_key=
     fi
   elif [[ -z $target ]]; then
     incus exec "$subject" -- sh -c "$install_script" <"$key_file"
   else
     printf -v quoted_script "'%s'" "${install_script//\'/\'\\\'\'}"
-    ssh "$target" incus exec "$subject" -- sh -c "$quoted_script" <"$key_file"
+    ssh "${ssh_options[@]}" "$target" incus exec "$subject" -- sh -c "$quoted_script" <"$key_file"
   fi
 }
 
@@ -115,7 +124,7 @@ init_identity() {
   mkdir -p "${namespace%/*}"
   mkdir "$namespace" 2>/dev/null ||
     fail "secret namespace already exists: $namespace"
-  workdir=$(mktemp -d)
+  workdir=$(make_local_workdir)
   identity="$workdir/identity.age"
   age-keygen -o "$identity"
   recipient=$(age-keygen -y "$identity")
@@ -151,7 +160,7 @@ restore_identity() {
 
   [[ -f $encrypted_identity ]] ||
     fail "encrypted identity not found: $encrypted_identity"
-  workdir=$(mktemp -d)
+  workdir=$(make_local_workdir)
   identity="$workdir/identity.age"
   sops decrypt \
     --input-type json \

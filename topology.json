@@ -150,14 +150,7 @@
         { "protocol": "udp", "port": "443" }
       ],
       "private_ports": [],
-      "allowed_egress_peers": [],
-      "extra_denied_egress": [
-        "10.0.0.0-10.77.2.255",
-        "10.77.4.0-10.255.255.255",
-        "100.64.0.0/10",
-        "172.16.0.0/12",
-        "192.168.0.0/16"
-      ]
+      "allowed_egress_peers": ["knot", "nginx", "prosody", "rtc"]
     }
   }
 }

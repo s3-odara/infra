@@ -11,6 +11,7 @@ let
   topology = import ../topology.nix;
   maintenanceSchedule = import ../maintenance-schedule.nix;
   systemdHardening = import ../systemd-hardening.nix;
+  ageRecipient = config.infra.guest.secrets.ageRecipient;
   r2Endpoint = "https://6ecd930c8cd4dc63f87c9398762626e8.r2.cloudflarestorage.com";
   resticRepository = "s3:${r2Endpoint}/${cfg.name}/${cfg.resticSubpath}";
   resticCacheName = "restic-backups-${cfg.name}";
@@ -86,7 +87,11 @@ let
     set -euo pipefail
     month="$(TZ=Asia/Tokyo ${pkgs.coreutils}/bin/date +%Y-%m)"
     timestamp="$(${pkgs.coreutils}/bin/date --utc +%Y%m%dT%H%M%SZ)"
-    recipient="$(${pkgs.age}/bin/age-keygen -y ${config.sops.age.keyFile})"
+    recipient=${lib.escapeShellArg ageRecipient}
+    if [[ -z $recipient ]]; then
+      echo "Missing age recipient for ${guestName}" >&2
+      exit 1
+    fi
     archive="$(${pkgs.coreutils}/bin/mktemp /tmp/monthly-backup.XXXXXX.tar.zst.age)"
     cleanup() {
       ${pkgs.coreutils}/bin/rm -f "$archive"

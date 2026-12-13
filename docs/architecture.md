@@ -11,7 +11,8 @@
 | `topology.json` | `flake.nix`（`nixosConfigurations.<HOST>` と `<HOST>-<GUEST>` を自動生成）、`modules/topology.nix`、`tofu/`、`cloudflare/r2-archives.tf`（`monthly_archive: true` のバケットを生成）、`scripts/guest-list.sh`、CI | `guests.<GUEST>.monthly_archive` と `infra.guest.backup.enable` が一致しないと Nix 評価が assertion で失敗する。 |
 | `modules/certificates.nix` | ACME 証明書 SAN、Knot の RFC2136 更新許可オーナー、ホスト CT 監視の SPKI ピン | ドメイン追加・鍵再生成時はここを更新する。 |
 | `cachix.json` | Nix substituter（`modules/cachix.nix`）、GitHub Actions 変数（`github/main.tf`） | キャッシュ切替時の正本。 |
-| `secrets/**/recipient.txt` | `.sops.yaml`（`just regenerate-sops` で生成） | `.sops.yaml` は手動編集しない。`just check` でドリフトを検証する。 |
+| `non-public-ipv4.json` | ゲスト nftables egress（`modules/guest/non-public-ipv4.nix`）、Incus Network ACL（`tofu/acls.tf`） | 外部宛先から除外する非公開 IPv4 レンジの正本。 |
+| `secrets/**/recipient.txt` | `.sops.yaml`（`just regenerate-sops` で生成）、ゲスト月次バックアップ暗号化（`modules/guest/secrets.nix` / `backup.nix`） | `.sops.yaml` は手動編集しない。`just check` でドリフトを検証する。 |
 
 ## 権限・ビルド・セキュリティ境界
 
@@ -19,7 +20,7 @@
 - **ホスト・ゲストでのローカルビルド禁止**: 全環境で `max-jobs = 0`・`always-allow-substitutes = true` とし、ローカルビルドを行わない。closure は CI（Cachix）または管理端末から供給する。
 - **`me` を Nix `trusted-users` に入れない**: `trusted-users` はパスワードレス root 相当のため追加しない。管理端末からホストへ直接転送する場合は `nix copy --to ssh-ng://` ではなく、NAR を SSH 転送して root で `nix-store --import` する（[導入と運用](operations.md)）。
 - **モノリシックカーネルと auditd ロック**: ホストカーネルは `CONFIG_MODULES=n`（Clang 22 / `KMALLOC_PARTITION_TYPED`）で構築し、`auditd` は起動後に `-e 2` でロックする。
-- **ゲストログ集約**: 各ゲストは `10.77.3.1:19532` のホスト `systemd-journal-remote` へ journal を送信する。送信元メタデータの偽装は可能だが、送信済みログをゲスト側から削除できない。
+- **ゲストログ集約**: 各ゲストは `10.77.3.1:19532` のホスト `systemd-journal-remote` へ journal を送信する。ログ内のメタデータ偽装は可能だが、`SplitMode = "host"` により TCP 送信元 IP 単位でファイル分離され、送信済みログをゲスト側から削除できない。
 
 ## Incus Network ACL の補集合設計
 
@@ -29,7 +30,7 @@ Incus Network ACL はアクション優先度（`drop` > `reject` > `allow`）�
 
 1. 他ゲストの `private_ports` に `source` として指定されている宛先を自動推論する。
 2. ゲートウェイ `.1`、自動推論した宛先、`topology.json` の `allowed_egress_peers` の和集合を許可対象とし、`10.77.3.0/24` 上の**補集合 IP レンジ**を算出して `drop` ルールを生成する。
-3. 外部通信は `default.egress.action = "allow"` とし、`169.254.0.0/16` 遮断・ブリッジ内補集合遮断・ゲスト固有の `extra_denied_egress`・ゲスト内 nftables による UID 単位の egress 制限を組み合わせる。
+3. 外部通信は `default.egress.action = "allow"` とし、`non-public-ipv4.json` ベースの非公開 IPv4 遮断（`10.0.0.0/8` のブリッジ外補集合を含む）・ブリッジ内補集合遮断・ゲスト内 nftables による UID 単位の egress 制限（`infra.guest.egressPolicy`）を組み合わせる。なお、未管理コンテナ向けの `default` プロファイルは `default-deny` ACL（egress `drop`）でフェイルクローズする。
 
 `topology.json` の `allowed_egress_peers` に書く必要があるのは、`private_ports` から自動導出されない内部通信先（例: `knot` の DNS、`nginx` へのヘアピン HTTPS）のみ。
 

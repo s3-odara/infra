@@ -15,6 +15,7 @@ in
     ../common.nix
     ./acme-rfc2136.nix
     ./backup.nix
+    ./egress-policy.nix
     ./secrets.nix
   ];
 

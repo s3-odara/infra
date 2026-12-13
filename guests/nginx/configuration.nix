@@ -100,7 +100,6 @@ in
 
   networking.nftables = {
     enable = true;
-    flushRuleset = false;
     tables.nginx-egress = {
       family = "inet";
       content = ''

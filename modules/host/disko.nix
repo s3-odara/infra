@@ -30,6 +30,7 @@ in
           systemd-boot = {
             enable = true;
             bootCounting.enable = true;
+            editor = false;
           };
           efi.canTouchEfiVariables = true;
         }

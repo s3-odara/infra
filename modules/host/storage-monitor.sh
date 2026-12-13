@@ -11,11 +11,16 @@ alerts=()
 check_usage() {
   local name=$1 used=$2 total=$3 limit=${4:-$threshold}
 
+  if [[ ! $used =~ ^[0-9]+$ || ! $total =~ ^[0-9]+$ ]]; then
+    alerts+=("$name: invalid usage metrics (used=$used, total=$total)")
+    return 0
+  fi
   ((total > 0 && used * 100 >= total * limit)) || return 0
   alerts+=("$name: $((used * 100 / total))% ($(numfmt --to=iec-i --suffix=B "$used") / $(numfmt --to=iec-i --suffix=B "$total"))")
 }
 
-read -r used total < <(df -B1 --output=used,size / | awk 'NR == 2 { print $1, $2 }')
+root_usage=$(df -B1 --output=used,size / | awk 'NR == 2 { print $1, $2 }')
+read -r used total <<<"$root_usage"
 check_usage "host root" "$used" "$total"
 
 btrfs_usage=$(btrfs-root-usage)
@@ -26,13 +31,16 @@ elif ((btrfs_unallocated < btrfs_metadata_warn_unallocated_bytes)); then
   check_usage "host btrfs metadata" "$metadata_used" "$metadata_size" "$btrfs_metadata_threshold"
 fi
 
+containers=$(incus list --project "$project" --format csv --columns n)
 while IFS= read -r container; do
-  read -r used total < <(
+  [[ -n $container ]] || continue
+  container_usage=$(
     incus query "/1.0/storage-pools/default/volumes/container/$container/state?project=$project" |
       jq -r '.usage | "\(.used) \(.total)"'
   )
+  read -r used total <<<"$container_usage"
   check_usage "container $container" "$used" "$total"
-done < <(incus list --project "$project" --format csv --columns n)
+done <<<"$containers"
 
 ((${#alerts[@]})) || exit 0
 

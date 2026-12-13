@@ -4,6 +4,12 @@
 # shellcheck disable=SC2034 # Used by callers that source this library.
 INFRA_ADMIN_PGP_FINGERPRINT=B3531E573A6676E8A92060B3879D4D00108D4015
 
+INFRA_SSH_BASE_OPTIONS=(
+  -o ConnectTimeout=15
+  -o StrictHostKeyChecking=yes
+  -o UpdateHostKeys=no
+)
+
 infra_is_dns_label() {
   [[ $1 =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] && ((${#1} <= 63))
 }
@@ -14,9 +20,7 @@ infra_init_ssh_control_options() {
   # shellcheck disable=SC2034 # Returned via global array for callers.
   ssh_options=(
     -o BatchMode=yes
-    -o ConnectTimeout=15
-    -o StrictHostKeyChecking=yes
-    -o UpdateHostKeys=no
+    "${INFRA_SSH_BASE_OPTIONS[@]}"
     -o ControlMaster=auto
     -o "ControlPersist=$persist"
     -o "ControlPath=$control_path"

@@ -54,7 +54,7 @@ done
 
 ## 外部インフラ適用（Cloudflare R2 / GitHub）
 
-- **`just apply-cloudflare`**: 管理端末で `Account → Workers R2 Storage → Edit` 権限の `CLOUDFLARE_API_TOKEN` を設定して実行する。`cloudflare/r2-archives.tf` は対象バケットの Lock（183 日）・Lifecycle（184 日削除、`archive/` プレフィックス）の**全ルールセットを所有**するため、ダッシュボードで手動設定したルールは適用時に上書きされる。
+- **`just apply-cloudflare`**: 管理端末で `Account → Workers R2 Storage → Edit` 権限の `CLOUDFLARE_API_TOKEN` を設定して実行する。`cloudflare/r2-archives.tf` は対象バケット本体（`prevent_destroy`）・`r2.dev` 公開無効化・Lock（183 日）・Lifecycle（`archive/` 184 日削除、未完了マルチパート 7 日自動中断）の**全ルールセットを所有**するため、ダッシュボードで手動設定したルールは適用時に上書きされる。
 - **`just apply-github`**: `secrets/github-apps/infra-tofu.private-key.sops.json` を YubiKey PGP で復号して適用する（レシピ内で `GITHUB_TOKEN` / `GH_TOKEN` を解除する）。
 
 ## Matrix bot（`@invite-bot`）の暗号ストア・cross-signing 初期化

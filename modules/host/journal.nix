@@ -16,15 +16,17 @@ in
 {
   services.journald.remote = {
     enable = true;
-    output = "/var/log/journal/remote/remote.journal";
+    output = "/var/log/journal/remote/";
     settings.Remote = {
       MaxUse = "200M";
       MaxFileSize = "10M";
-      SplitMode = "none";
+      SplitMode = "host";
     };
   };
 
   systemd.services.systemd-journal-remote.serviceConfig = systemdHardening // {
+    MemoryMax = "256M";
+    TasksMax = 64;
     SystemCallFilter = [
       "@system-service"
       "~@privileged"

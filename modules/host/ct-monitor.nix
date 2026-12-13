@@ -69,12 +69,12 @@ in
       };
       serviceConfig = systemdHardening // {
         Type = "oneshot";
+        DynamicUser = true;
         LoadCredential = [
           "ct-search-api-key:${config.sops.secrets.ct_search_api_key.path}"
           "ntfy-topic:${config.sops.secrets.ntfy_topic.path}"
         ];
         StateDirectory = "ct-monitor";
-        StateDirectoryMode = "0700";
         TimeoutStartSec = "10m";
         ExecStart = lib.getExe ctMonitor;
       };

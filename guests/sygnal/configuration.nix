@@ -9,7 +9,6 @@ let
   topology = import ../../modules/topology.nix;
   systemdHardening = import ../../modules/systemd-hardening.nix;
   privateAddress = topology.guestAddress "sygnal";
-  nonPublicIPv4 = import ../../modules/guest/non-public-ipv4.nix;
   pushClientConfig = builtins.fromJSON (builtins.readFile ../../packages/sygnal/client-config.json);
   sygnal = pkgs.infra.sygnal;
   yaml = pkgs.formats.yaml { };
@@ -82,40 +81,13 @@ in
     }
   ];
 
-  networking.nftables = {
-    enable = true;
-    flushRuleset = false;
-    tables.sygnal-egress = {
-      family = "inet";
-      content = ''
-        set non_public_ipv4 {
-          type ipv4_addr; flags interval;
-          elements = { ${lib.concatStringsSep ", " nonPublicIPv4} }
-        }
-
-        chain output {
-          type filter hook output priority filter; policy accept;
-          meta skuid "sygnal" jump sygnal_egress
-        }
-
-        chain sygnal_egress {
-          ct direction reply counter accept
-          # ExecStartPost probes the service through its private listen address.
-          ip daddr ${privateAddress} tcp dport 5000 counter accept
-          ip daddr ${topology.gateway_ipv4} udp dport 53 counter accept
-          ip daddr ${topology.gateway_ipv4} tcp dport 53 counter accept
-          ip daddr @non_public_ipv4 counter reject with icmpx type admin-prohibited
-          # Push providers use changing public addresses. Keep the application
-          # hostname allowlist, and permit only IPv4 HTTPS at the network layer.
-          meta nfproto ipv4 tcp dport 443 counter accept
-          counter reject with icmpx type admin-prohibited
-        }
-      '';
-    };
-    preCheckRuleset = ''
-      substituteInPlace ruleset.conf \
-        --replace-fail 'meta skuid "sygnal"' 'meta skuid 65534'
-    '';
+  infra.guest.egressPolicy.users.sygnal = {
+    services = [ "sygnal" ];
+    mode = "public-https";
+    extraRules = [
+      # ExecStartPost probes the service through its private listen address.
+      "ip daddr ${privateAddress} tcp dport 5000 counter accept"
+    ];
   };
 
   users.groups.sygnal = { };
@@ -128,11 +100,9 @@ in
   systemd.services.sygnal = {
     description = "Matrix Sygnal Web Push gateway";
     wantedBy = [ "multi-user.target" ];
-    bindsTo = [ "nftables.service" ];
     wants = [ "network-online.target" ];
     after = [
       "network-online.target"
-      "nftables.service"
       "sops-nix.service"
     ];
     serviceConfig = systemdHardening.service // {

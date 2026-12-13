@@ -23,7 +23,6 @@ locals {
         public_ports         = []
         private_ports        = []
         allowed_egress_peers = []
-        extra_denied_egress  = []
       },
       guest,
     )
@@ -31,5 +30,12 @@ locals {
 
   guests = {
     for name in local.host_config.guests : name => local.all_guests[name]
+  }
+
+  base_eth0_properties = {
+    network                                = incus_network.incusbr0.name
+    "security.ipv4_filtering"              = "true"
+    "security.ipv6_filtering"              = "true"
+    "security.acls.default.ingress.action" = "reject"
   }
 }
