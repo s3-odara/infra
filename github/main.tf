@@ -1,11 +1,7 @@
 locals {
-  repository = "infra"
-  cachix     = jsondecode(file("${path.module}/../cachix.json"))
-}
-
-import {
-  to = github_repository.infra
-  id = "infra"
+  repository             = "infra"
+  cachix                 = jsondecode(file("${path.module}/../cachix.json"))
+  main_only_environments = toset(["cachix", "update"])
 }
 
 resource "github_repository" "infra" {
@@ -117,18 +113,8 @@ resource "github_repository_ruleset" "main_pr_gate" {
   }
 }
 
-moved {
-  from = github_repository_environment.cachix
-  to   = github_repository_environment.main_only["cachix"]
-}
-
-moved {
-  from = github_repository_environment_deployment_policy.cachix_main
-  to   = github_repository_environment_deployment_policy.main_only["cachix"]
-}
-
 resource "github_repository_environment" "main_only" {
-  for_each = toset(["cachix", "update"])
+  for_each = local.main_only_environments
 
   repository  = github_repository.infra.name
   environment = each.value
@@ -140,10 +126,10 @@ resource "github_repository_environment" "main_only" {
 }
 
 resource "github_repository_environment_deployment_policy" "main_only" {
-  for_each = github_repository_environment.main_only
+  for_each = local.main_only_environments
 
   repository     = github_repository.infra.name
-  environment    = each.value.environment
+  environment    = github_repository_environment.main_only[each.key].environment
   branch_pattern = "main"
 }
 

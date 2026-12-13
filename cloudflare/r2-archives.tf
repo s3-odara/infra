@@ -12,13 +12,6 @@ locals {
   abort_multipart_after_seconds = 7 * 24 * 60 * 60
 }
 
-# Import existing monthly archive buckets before managing their policies.
-import {
-  for_each = local.archive_buckets
-  to       = cloudflare_r2_bucket.monthly_archives[each.key]
-  id       = "${var.account_id}/${each.value}/default"
-}
-
 resource "cloudflare_r2_bucket" "monthly_archives" {
   for_each = local.archive_buckets
 
