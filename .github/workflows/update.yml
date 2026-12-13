@@ -17,6 +17,7 @@ jobs:
   update:
     name: Update ${{ matrix.name }}
     runs-on: ubuntu-latest
+    environment: update
     timeout-minutes: 120
     strategy:
       fail-fast: false

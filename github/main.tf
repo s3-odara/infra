@@ -3,9 +3,59 @@ locals {
   cachix     = jsondecode(file("${path.module}/../cachix.json"))
 }
 
+import {
+  to = github_repository.infra
+  id = "infra"
+}
+
+resource "github_repository" "infra" {
+  name                   = local.repository
+  visibility             = "public"
+  allow_auto_merge       = true
+  delete_branch_on_merge = true
+
+  security_and_analysis {
+    secret_scanning {
+      status = "enabled"
+    }
+    secret_scanning_push_protection {
+      status = "enabled"
+    }
+    secret_scanning_non_provider_patterns {
+      status = "enabled"
+    }
+  }
+
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes = [
+      allow_merge_commit,
+      allow_rebase_merge,
+      allow_squash_merge,
+      description,
+      has_discussions,
+      has_issues,
+      has_projects,
+      has_wiki,
+      homepage_url,
+      topics,
+    ]
+  }
+}
+
+resource "github_repository_vulnerability_alerts" "infra" {
+  repository = github_repository.infra.name
+  enabled    = true
+}
+
+resource "github_repository_dependabot_security_updates" "infra" {
+  repository = github_repository.infra.name
+  enabled    = true
+}
+
 resource "github_repository_ruleset" "main" {
   name        = "main"
-  repository  = local.repository
+  repository  = github_repository.infra.name
   target      = "branch"
   enforcement = "active"
   depends_on  = [github_repository_ruleset.main_pr_gate]
@@ -41,7 +91,7 @@ resource "github_repository_ruleset" "main" {
 # Only the maintainer can bypass PR requirements; checks remain mandatory.
 resource "github_repository_ruleset" "main_pr_gate" {
   name        = "main PR gate"
-  repository  = local.repository
+  repository  = github_repository.infra.name
   target      = "branch"
   enforcement = "active"
 
@@ -67,9 +117,21 @@ resource "github_repository_ruleset" "main_pr_gate" {
   }
 }
 
-resource "github_repository_environment" "cachix" {
-  repository  = local.repository
-  environment = "cachix"
+moved {
+  from = github_repository_environment.cachix
+  to   = github_repository_environment.main_only["cachix"]
+}
+
+moved {
+  from = github_repository_environment_deployment_policy.cachix_main
+  to   = github_repository_environment_deployment_policy.main_only["cachix"]
+}
+
+resource "github_repository_environment" "main_only" {
+  for_each = toset(["cachix", "update"])
+
+  repository  = github_repository.infra.name
+  environment = each.value
 
   deployment_branch_policy {
     protected_branches     = false
@@ -77,14 +139,16 @@ resource "github_repository_environment" "cachix" {
   }
 }
 
-resource "github_repository_environment_deployment_policy" "cachix_main" {
-  repository     = local.repository
-  environment    = github_repository_environment.cachix.environment
+resource "github_repository_environment_deployment_policy" "main_only" {
+  for_each = github_repository_environment.main_only
+
+  repository     = github_repository.infra.name
+  environment    = each.value.environment
   branch_pattern = "main"
 }
 
 resource "github_actions_repository_permissions" "infra" {
-  repository           = local.repository
+  repository           = github_repository.infra.name
   enabled              = true
   allowed_actions      = "selected"
   sha_pinning_required = true
@@ -97,25 +161,25 @@ resource "github_actions_repository_permissions" "infra" {
 }
 
 resource "github_workflow_repository_permissions" "infra" {
-  repository                       = local.repository
+  repository                       = github_repository.infra.name
   default_workflow_permissions     = "read"
   can_approve_pull_request_reviews = false
 }
 
 resource "github_actions_variable" "update_app_client_id" {
-  repository    = local.repository
+  repository    = github_repository.infra.name
   variable_name = "UPDATE_APP_CLIENT_ID"
   value         = "Iv23liAvhK1jIpXu0kUj"
 }
 
 resource "github_actions_variable" "cachix_cache_name" {
-  repository    = local.repository
+  repository    = github_repository.infra.name
   variable_name = "CACHIX_CACHE_NAME"
   value         = local.cachix.cache_name
 }
 
 resource "github_actions_variable" "cachix_public_key" {
-  repository    = local.repository
+  repository    = github_repository.infra.name
   variable_name = "CACHIX_PUBLIC_KEY"
   value         = local.cachix.public_key
 }
