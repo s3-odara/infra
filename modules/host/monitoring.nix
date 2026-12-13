@@ -32,10 +32,10 @@ let
       chrony
       coreutils
       curl
-      gawk
       gnugrep
       incus
       inetutils
+      pkgs.infra.audit-alerts
       pkgs.infra.notify-ntfy
       systemd
     ];
@@ -68,9 +68,7 @@ in
       description = "Check Incus container states, kernel health, and audit events";
       after = [ "incus.service" ];
       requires = [ "incus.service" ];
-      environment = monitorEnvironment // {
-        AUDIT_ALERTS_AWK = ./audit-alerts.awk;
-      };
+      environment = monitorEnvironment;
       serviceConfig = systemdHardening // {
         Type = "oneshot";
         LoadCredential = [

@@ -115,7 +115,7 @@ else
   alerts+=("audit: /var/log/audit/audit.log is missing or unreadable")
 fi
 if ((${#audit_logs[@]})); then
-  audit_alerts=$(LC_ALL=C awk -v cutoff="$cutoff" -v until="$window_end" -v lookback="$audit_lookback_seconds" -f "$AUDIT_ALERTS_AWK" "${audit_logs[@]}")
+  audit_alerts=$(audit-alerts --cutoff "$cutoff" --until "$window_end" --lookback "$audit_lookback_seconds" "${audit_logs[@]}")
   if [[ -n $audit_alerts ]]; then
     alerts+=("high-severity audit events since ${since_iso}:" "$audit_alerts")
   fi

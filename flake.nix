@@ -108,7 +108,7 @@
     {
       formatter.x86_64-linux = pkgs.nixfmt;
       checks.x86_64-linux = {
-        inherit (pkgs.infra) check-sygnal-pins nix-store-dedup;
+        inherit (pkgs.infra) audit-alerts check-sygnal-pins nix-store-dedup;
       };
 
       packages.x86_64-linux = {
@@ -126,6 +126,7 @@
           sops
           ;
         inherit (pkgs.infra)
+          audit-alerts
           check-sygnal-pins
           eturnal
           matrix-bot
