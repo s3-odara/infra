@@ -29,6 +29,11 @@ let
   turnAcmeUpdateOwners = certificates.acmeUpdateOwners "rtc";
 in
 {
+  infra.guest.egressPolicy.users.knot = {
+    services = [ "knot" ];
+    mode = "reply-only";
+  };
+
   sops = {
     secrets = {
       nginx_tsig_secret = { };

@@ -15,28 +15,26 @@ let
   livekitApiKey = "tuwunel";
 in
 {
-  networking.nftables = {
-    enable = true;
-    flushRuleset = false;
-    tables.matrix-bot-egress = {
-      family = "inet";
-      content = ''
-        chain output {
-          type filter hook output priority filter; policy accept;
-
-          meta skuid "matrix-bot" ip daddr 127.0.0.1 tcp dport 8008 counter accept
-          meta skuid "matrix-bot" ip daddr ${topology.guestAddress "rtc"} tcp dport 7880 counter accept
-          meta skuid "matrix-bot" ip daddr ${topology.guestAddress "nginx"} tcp sport 8081 ct direction reply counter accept
-          meta skuid "matrix-bot" counter reject with icmpx type admin-prohibited
-        }
-      '';
+  infra.guest.egressPolicy.users = {
+    matrix-bot = {
+      services = [
+        "matrix-bot"
+        "tuwunel-local-media-prune"
+      ];
+      mode = "custom";
+      extraRules = [
+        "ip daddr 127.0.0.1 tcp dport 8008 counter accept"
+        "ip daddr ${topology.guestAddress "rtc"} tcp dport 7880 counter accept"
+        "ip daddr ${topology.guestAddress "nginx"} tcp sport 8081 ct direction reply counter accept"
+      ];
     };
-    # The build sandbox has no matrix-bot user. Only nft --check's copy is
-    # rewritten; the installed rules resolve the existing guest user by name.
-    preCheckRuleset = ''
-      substituteInPlace ruleset.conf \
-        --replace-fail 'meta skuid "matrix-bot"' 'meta skuid 65534'
-    '';
+    tuwunel = {
+      services = [ "tuwunel" ];
+      mode = "public-ipv4";
+      extraRules = [
+        "ip daddr ${topology.guestAddress "nginx"} tcp dport 443 counter accept"
+      ];
+    };
   };
 
   environment.systemPackages = [
@@ -231,11 +229,7 @@ in
     description = "Prune expired local Tuwunel media, retaining current avatars";
     requires = [ "tuwunel.service" ];
     # Reuse the bot's identity and its existing restricted API egress rules.
-    bindsTo = [ "nftables.service" ];
-    after = [
-      "tuwunel.service"
-      "nftables.service"
-    ];
+    after = [ "tuwunel.service" ];
     serviceConfig = systemdHardening.base // {
       Type = "oneshot";
       User = "matrix-bot";
@@ -356,13 +350,9 @@ in
     description = "Encrypted Matrix access and call bot";
     wantedBy = [ "multi-user.target" ];
     requires = [ "tuwunel.service" ];
-    # Stop the bot before its egress rules are removed, and do not start it
-    # unless nftables has successfully installed them.
-    bindsTo = [ "nftables.service" ];
     wants = [ "network-online.target" ];
     after = [
       "network-online.target"
-      "nftables.service"
       "tuwunel.service"
     ];
     unitConfig.ConditionPathExists = config.sops.templates."matrix-bot.env".path;

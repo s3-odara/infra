@@ -30,7 +30,6 @@ in
 
   networking.nftables = {
     enable = true;
-    flushRuleset = false;
     tables.wireguard-exit = {
       family = "inet";
       content = ''

@@ -12,6 +12,11 @@ let
   maintenanceSchedule = import ../../modules/maintenance-schedule.nix;
 in
 {
+  infra.guest.egressPolicy.users.prosody = {
+    services = [ "prosody" ];
+    mode = "public-ipv4";
+  };
+
   services.prosody = {
     enable = true;
     log = ''

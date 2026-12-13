@@ -11,23 +11,9 @@ let
   collectionsDirectory = "/var/lib/radicale/collections";
 in
 {
-  networking.nftables = {
-    enable = true;
-    flushRuleset = false;
-    tables.radicale-egress = {
-      family = "inet";
-      content = ''
-        chain output {
-          type filter hook output priority filter; policy accept;
-          meta skuid "radicale" ct direction reply counter accept
-          meta skuid "radicale" counter reject with icmpx type admin-prohibited
-        }
-      '';
-    };
-    preCheckRuleset = ''
-      substituteInPlace ruleset.conf \
-        --replace-fail 'meta skuid "radicale"' 'meta skuid 65534'
-    '';
+  infra.guest.egressPolicy.users.radicale = {
+    services = [ "radicale" ];
+    mode = "reply-only";
   };
 
   services.radicale = {
@@ -50,11 +36,9 @@ in
   };
 
   systemd.services.radicale = {
-    bindsTo = [ "nftables.service" ];
     wants = [ "network-online.target" ];
     after = [
       "network-online.target"
-      "nftables.service"
       "sops-nix.service"
     ];
     # Create the storage lock as radicale, even before the first DAV request.

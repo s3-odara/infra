@@ -15,6 +15,30 @@ in
 {
   imports = [ ./eturnal.nix ];
 
+  infra.guest.egressPolicy.users = {
+    livekit = {
+      services = [ "livekit" ];
+      mode = "public-ipv4";
+      extraRules = [
+        "ip daddr ${topology.guestAddress "tuwunel"} tcp dport 8008 counter accept"
+      ];
+    };
+    eturnal = {
+      services = [ "eturnal" ];
+      mode = "public-ipv4";
+      extraRules = [
+        # Allow eturnalctl reload/stop over the local Erlang distribution port.
+        "ip daddr 127.0.0.1 tcp dport { 3470, 4369 } counter accept"
+      ];
+    };
+  };
+
+  users.groups.livekit = { };
+  users.users.livekit = {
+    isSystemUser = true;
+    group = "livekit";
+  };
+
   services.livekit = {
     enable = true;
     package = pkgs.livekit;
@@ -54,14 +78,27 @@ in
     };
   };
 
-  systemd.services.livekit.serviceConfig = {
-    CapabilityBoundingSet = "";
-    NoNewPrivileges = true;
-    ProtectProc = "invisible";
-    ProtectSystem = "strict";
-    LoadCredential = [
-      "turn-secret:${config.sops.secrets.turn_external_secret.path}"
-    ];
+  systemd.services.livekit = {
+    serviceConfig = {
+      DynamicUser = lib.mkForce false;
+      User = "livekit";
+      Group = "livekit";
+      CapabilityBoundingSet = "";
+      InaccessiblePaths = [
+        "-/etc/nixos-secrets"
+        "-/var/lib/sops-nix"
+      ];
+      NoNewPrivileges = true;
+      PrivateIPC = true;
+      PrivateTmp = true;
+      ProtectProc = "invisible";
+      ProtectSystem = "strict";
+      RemoveIPC = true;
+      RestrictSUIDSGID = true;
+      LoadCredential = [
+        "turn-secret:${config.sops.secrets.turn_external_secret.path}"
+      ];
+    };
   };
 
   infra.guest.acme = {
