@@ -1,6 +1,10 @@
 let
   service = {
     CapabilityBoundingSet = "";
+    InaccessiblePaths = [
+      "-/etc/nixos-secrets"
+      "-/var/lib/sops-nix"
+    ];
     LockPersonality = true;
     MemoryDenyWriteExecute = true;
     NoNewPrivileges = true;
@@ -25,6 +29,7 @@ let
     RestrictNamespaces = true;
     RestrictRealtime = true;
     RestrictSUIDSGID = true;
+    StateDirectoryMode = "0700";
     SystemCallArchitectures = "native";
     SystemCallFilter = [
       "@system-service"
