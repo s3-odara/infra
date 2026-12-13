@@ -50,10 +50,14 @@
 	}
 }
 
-(matrix_proxy) {
-	header_up Host {http.request.host}
+(forwarded_https) {
 	header_up X-Forwarded-For {http.request.remote.host}
 	header_up X-Forwarded-Proto https
+}
+
+(matrix_proxy) {
+	header_up Host {http.request.host}
+	import forwarded_https
 	import upstream_response_timeout {args[0]}
 }
 
@@ -181,12 +185,7 @@ https://matrix.odarah.org:8447 {
 			}
 		}
 
-		@livekit_webhook path /_tuwunel/livekit/webhook
-		handle @livekit_webhook {
-			respond 404
-		}
-
-		@matrix_api path_regexp ^/(?:_matrix|_tuwunel)/
+		@matrix_api path /_matrix/* /_tuwunel/oidc/*
 		# Tuwunel can long-poll for up to 90s; allow time to build the response.
 		@matrix_sync {
 			method GET
@@ -241,6 +240,7 @@ https://meet.odarah.org:8447 {
 				max_size 8192
 			}
 			reverse_proxy @TUWUNEL_ADDRESS@:8081 {
+				import forwarded_https
 				transport http {
 					dial_timeout 5s
 					response_header_timeout 15s
@@ -485,8 +485,7 @@ https://push.matrix.odarah.org:8447 {
 			reverse_proxy @SYGNAL_ADDRESS@:5000 {
 				import upstream_response_timeout 60s
 				header_up Host {http.request.host}
-				header_up X-Forwarded-For {http.request.remote.host}
-				header_up X-Forwarded-Proto https
+				import forwarded_https
 			}
 		}
 		respond 404
@@ -520,8 +519,7 @@ https://dav.odarah.org:8447 {
 			header_up Host {http.request.host}
 			header_up X-Forwarded-Host {http.request.host}
 			header_up X-Forwarded-Port 443
-			header_up X-Forwarded-Proto https
-			header_up X-Forwarded-For {http.request.remote.host}
+			import forwarded_https
 			header_up -X-Script-Name
 			header_up -X-Remote-User
 			header_up -Remote-User
@@ -536,8 +534,7 @@ https://rtc.matrix.odarah.org:8447 {
 	route {
 		reverse_proxy @RTC_ADDRESS@:7880 {
 			header_up Host {http.request.host}
-			header_up X-Forwarded-For {http.request.remote.host}
-			header_up X-Forwarded-Proto https
+			import forwarded_https
 		}
 	}
 }
