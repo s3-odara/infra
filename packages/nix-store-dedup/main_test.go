@@ -294,7 +294,7 @@ func TestRunErrorHandling(t *testing.T) {
 		hostStore:          hostStore,
 		incusContainersDir: filepath.Join(tmp, "does-not-exist"),
 		minSize:            4096,
-	}, defaultOps(), &bytes.Buffer{})
+	}, ops{}, &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("expected missing containers dir to succeed, got %v", err)
 	}
