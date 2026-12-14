@@ -52,8 +52,9 @@ in
   systemd.sockets."systemd-journald-audit".enable = false;
 
   # auditd must stay in the initial network namespace to register with
-  # NETLINK_AUDIT, keep CAP_SYS_NICE for its default priority_boost, and read
-  # peer /proc/<pid> entries for log_format = "ENRICHED".
+  # NETLINK_AUDIT, keep CAP_SYS_NICE for its default priority_boost, chown
+  # /var/log/audit/audit.log for log_group, and read peer /proc/<pid> entries
+  # for log_format = "ENRICHED".
   systemd.services.auditd.serviceConfig = systemdHardening // {
     CapabilityBoundingSet = [
       "CAP_AUDIT_CONTROL"
@@ -66,6 +67,7 @@ in
       "AF_UNIX"
       "AF_NETLINK"
     ];
+    SystemCallFilter = systemdHardening.SystemCallFilter ++ [ "@chown" ];
   };
 
   # Ensure /boot and /run/wrappers/bin/doas exist before loading path watches.
