@@ -61,9 +61,6 @@ in
       lxcfs = {
         binary = "${pkgs.lxcfs}/bin/lxcfs";
         flags = [ "attach_disconnected" ];
-        # Keep in complain mode until container /proc reads, umount ix, and a
-        # full reboot confirm zero ALLOWED records.
-        state = "complain";
         rules = ''
           capability dac_override,
           capability dac_read_search,
