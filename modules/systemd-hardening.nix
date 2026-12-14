@@ -35,12 +35,16 @@ let
     RestrictNamespaces = true;
     RestrictSUIDSGID = true;
     StateDirectoryMode = "0700";
+    # Re-allow pipe/pipe2 after ~@ipc so shell pipelines and runtimes keep working
+    # while POSIX mqueues, memfd_create, and process_madvise stay blocked.
     SystemCallFilter = [
       "@system-service"
       "~@privileged"
       "~@aio"
       "~@keyring"
       "~@ipc"
+      "pipe"
+      "pipe2"
     ];
     UMask = "0077";
   };
