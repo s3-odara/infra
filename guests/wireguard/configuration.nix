@@ -8,6 +8,7 @@
 let
   topology = import ../../modules/topology.nix;
   nonPublicIPv4 = import ../../modules/guest/non-public-ipv4.nix;
+  systemdHardening = (import ../../modules/systemd-hardening.nix).service;
 in
 {
   infra.guest.secrets.enable = false;
@@ -71,50 +72,18 @@ in
   systemd.services.wg-quick-wg0 = {
     bindsTo = [ "nftables.service" ];
     after = [ "nftables.service" ];
-    serviceConfig = {
+    serviceConfig = systemdHardening // {
       CapabilityBoundingSet = [
         "CAP_NET_ADMIN"
         "CAP_NET_BIND_SERVICE"
       ];
       DevicePolicy = "closed";
-      LockPersonality = true;
-      MemoryDenyWriteExecute = true;
-      NoNewPrivileges = true;
-      PrivateDevices = true;
-      PrivateIPC = true;
-      PrivateTmp = true;
-      ProtectClock = true;
-      ProtectControlGroups = true;
-      ProtectHome = true;
-      ProtectHostname = true;
-      ProtectKernelLogs = true;
-      ProtectKernelModules = true;
-      ProtectKernelTunables = true;
-      ProtectProc = "invisible";
-      ProtectSystem = "strict";
       RestrictAddressFamilies = [
         "AF_INET"
         "AF_NETLINK"
         "AF_UNIX"
       ];
-      RestrictNamespaces = true;
-      RestrictRealtime = true;
-      RestrictSUIDSGID = true;
       StateDirectory = "wireguard";
-      StateDirectoryMode = "0700";
-      SystemCallArchitectures = "native";
-      SystemCallFilter = [
-        "@system-service"
-        "~@mount"
-        "~@reboot"
-        "~@swap"
-        "~@module"
-        "~@raw-io"
-        "~@obsolete"
-        "~@debug"
-        "~@cpu-emulation"
-      ];
-      UMask = "0077";
     };
     preStart = lib.mkBefore (
       lib.concatMapStrings (

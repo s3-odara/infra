@@ -6,10 +6,17 @@
 }:
 
 let
-  inet6Rules = lib.optionalString config.networking.enableIPv6 ''
-    network inet6 dgram,
-    network inet6 stream,
-  '';
+  inetRules =
+    protos:
+    let
+      families = [ "inet" ] ++ lib.optional config.networking.enableIPv6 "inet6";
+    in
+    lib.concatMapStringsSep "\n" ({ family, proto }: "network ${family} ${proto},") (
+      lib.cartesianProduct {
+        family = families;
+        proto = protos;
+      }
+    );
 
   # Under systemd mount namespace isolation, sockets under /run appear as
   # disconnected paths (systemd/...) and are re-rooted at / by attach_disconnected.
@@ -21,12 +28,13 @@ let
   mkProfile =
     name:
     {
-      binary,
+      binary ? null,
       rules,
-      flags ? [ ],
+      flags ? [ "attach_disconnected" ],
       state ? "enforce",
     }:
     let
+      binaryClause = lib.optionalString (binary != null) " ${binary}";
       flagsClause = lib.optionalString (flags != [ ]) " flags=(${lib.concatStringsSep ", " flags})";
     in
     {
@@ -35,7 +43,7 @@ let
         abi <abi/5.0>,
         include <tunables/global>
 
-        profile ${name} ${binary}${flagsClause} {
+        profile ${name}${binaryClause}${flagsClause} {
           include <abstractions/base>
 
           /nix/store/** mr,
@@ -60,7 +68,6 @@ in
       # NixOS's virtualisation.lxc.lxcfs module has no package option and uses pkgs.lxcfs.
       lxcfs = {
         binary = "${pkgs.lxcfs}/bin/lxcfs";
-        flags = [ "attach_disconnected" ];
         rules = ''
           capability dac_override,
           capability dac_read_search,
@@ -116,16 +123,16 @@ in
       # Unbound parses untrusted DNS responses directly on the host.
       unbound = {
         binary = "${config.services.unbound.package}/bin/unbound";
-        flags = [ "attach_disconnected" ];
         rules = ''
           include <abstractions/nameservice>
           include <abstractions/openssl>
 
           capability net_bind_service,
 
-          network inet dgram,
-          network inet stream,
-          ${inet6Rules}
+          ${inetRules [
+            "dgram"
+            "stream"
+          ]}
           network netlink raw,
           network unix dgram,
           network unix stream,
@@ -149,7 +156,6 @@ in
       # chronyd parses untrusted NTP/NTS traffic directly on the host.
       chronyd = {
         binary = "${config.services.chrony.package}/bin/chronyd";
-        flags = [ "attach_disconnected" ];
         rules = ''
           include <abstractions/nameservice>
           include <abstractions/ssl_certs>
@@ -161,9 +167,10 @@ in
           capability sys_resource,
           capability sys_time,
 
-          network inet dgram,
-          network inet stream,
-          ${inet6Rules}
+          ${inetRules [
+            "dgram"
+            "stream"
+          ]}
           network unix dgram,
           network unix stream,
 
@@ -177,6 +184,91 @@ in
           owner @{PROC}/@{pid}/** r,
         '';
       };
+
+      # systemd-journal-remote parses untrusted journal streams from Incus guests
+      # over incusbr0:19532 directly on the host. Start in complain mode until
+      # verified against live guest uploads and rotation.
+      systemd-journal-remote = {
+        binary = "${config.systemd.package}/lib/systemd/systemd-journal-remote";
+        state = "complain";
+        rules = ''
+          ${inetRules [ "stream" ]}
+          network unix dgram,
+          network unix stream,
+
+          signal (receive) set=(hup, int, term) peer=unconfined,
+
+          ${systemdSocketRules}
+          /etc/machine-id r,
+          /etc/systemd/journal-remote.conf r,
+          /etc/systemd/journal-remote.conf.d/{,**} r,
+          /var/log/journal/remote/ rw,
+          /var/log/journal/remote/** mrwkl,
+          @{PROC}/sys/kernel/random/boot_id r,
+          owner @{PROC}/@{pid}/** r,
+        '';
+      };
+
+      # nix-daemon is invoked via the multi-call nix binary, so attach this
+      # unattached named profile explicitly through systemd AppArmorProfile=
+      # without confining interactive CLI nix invocations. Start in complain
+      # mode until verified across nixos-rebuild, substituter fetches, and GC.
+      nix-daemon = {
+        state = "complain";
+        rules = ''
+          include <abstractions/nameservice>
+          include <abstractions/ssl_certs>
+
+          capability chown,
+          capability dac_override,
+          capability dac_read_search,
+          capability fowner,
+          capability sys_admin,
+          capability sys_ptrace,
+
+          ${inetRules [
+            "dgram"
+            "stream"
+          ]}
+          network netlink raw,
+          network unix dgram,
+          network unix stream,
+
+          signal (receive) set=(hup, int, term) peer=unconfined,
+          signal (send, receive) peer=nix-daemon,
+
+          # GC findRuntimeRoots() inspects /proc/<pid>/{exe,fd,maps} of peers.
+          ptrace (read) peer=**,
+
+          # Worker mount namespaces remount the read-only /nix/store writable.
+          mount options=(rw, bind) -> /nix/store/,
+          mount options=(rw, remount, bind) -> /nix/store/,
+          mount options=(ro, remount, bind) -> /nix/store/,
+          mount options=(rw, rslave) -> /,
+          mount options=(rw, rprivate) -> /,
+
+          ${systemdSocketRules}
+          /etc/nix/{,**} r,
+          /etc/ssl/{,**} r,
+          /etc/static/{,**} r,
+          /nix/ r,
+          /nix/** mrwkl,
+          /run/nix/{,**} rwkl,
+          /run/booted-system/** r,
+          /run/current-system/** r,
+          /tmp/{,**} rwkl,
+          /root/{,**} r,
+          /home/{,**} r,
+          @{PROC}/ r,
+          @{PROC}/@{pid}/** r,
+          @{PROC}/sys/** r,
+        '';
+      };
     };
+  };
+
+  systemd.services.nix-daemon = {
+    after = [ "apparmor.service" ];
+    serviceConfig.AppArmorProfile = "nix-daemon";
   };
 }

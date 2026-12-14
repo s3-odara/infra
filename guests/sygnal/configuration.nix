@@ -152,11 +152,7 @@ in
       PrivateMounts = true;
       ProcSubset = "pid";
       ReadWritePaths = [ "/var/lib/sygnal" ];
-      SystemCallFilter = [
-        "@system-service"
-        "~@privileged"
-        "~@resources"
-      ];
+      SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "~@resources" ];
     };
   };
 

@@ -190,7 +190,7 @@ mod tests {
     use tokio::sync::Mutex;
 
     use super::*;
-    use crate::{livekit::LiveKitClient, now_secs, random_url_safe};
+    use crate::{livekit::LiveKitClient, now_secs};
 
     async fn start_mock_livekit() -> (SocketAddr, Arc<Mutex<Vec<(String, serde_json::Value)>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -229,11 +229,7 @@ mod tests {
     #[tokio::test]
     async fn meet_api_http_lifecycle_and_validation() {
         let (lk_addr, lk_requests) = start_mock_livekit().await;
-        let state_dir = std::env::temp_dir().join(format!(
-            "matrix-bot-meet-api-test-{}",
-            random_url_safe(8).unwrap()
-        ));
-        std::fs::create_dir_all(&state_dir).unwrap();
+        let state_dir = crate::tests::TestDir::new();
 
         let http = reqwest::Client::new();
         let matrix = matrix_sdk::Client::builder()
@@ -376,6 +372,5 @@ mod tests {
         drop(http);
         shutdown_tx.send(true).unwrap();
         server.await.unwrap().unwrap();
-        let _ = std::fs::remove_dir_all(&state_dir);
     }
 }

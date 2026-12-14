@@ -172,24 +172,26 @@ type bootCandidate struct {
 }
 
 type analyzer struct {
-	cutoff       int64
-	until        int64
-	lookback     int64
-	counts       map[string]int
-	pending      map[string]*pendingEvent
-	bootPIDs     map[string]bool
-	execBootCand map[string]bootCandidate
+	cutoff          int64
+	until           int64
+	lookback        int64
+	counts          map[string]int
+	pending         map[string]*pendingEvent
+	bootPIDs        map[string]bool
+	execBootCand    map[string]bootCandidate
+	landlockDomains map[string]string
 }
 
 func newAnalyzer(cutoff, until, lookback int64) *analyzer {
 	return &analyzer{
-		cutoff:       cutoff,
-		until:        until,
-		lookback:     lookback,
-		counts:       map[string]int{},
-		pending:      map[string]*pendingEvent{},
-		bootPIDs:     map[string]bool{},
-		execBootCand: map[string]bootCandidate{},
+		cutoff:          cutoff,
+		until:           until,
+		lookback:        lookback,
+		counts:          map[string]int{},
+		pending:         map[string]*pendingEvent{},
+		bootPIDs:        map[string]bool{},
+		execBootCand:    map[string]bootCandidate{},
+		landlockDomains: map[string]string{},
 	}
 }
 
@@ -427,12 +429,32 @@ func (a *analyzer) processLine(line string) {
 		recType = "AVC"
 	case strings.HasPrefix(line, "type=SECCOMP "):
 		recType = "SECCOMP"
+	case strings.HasPrefix(line, "type=LANDLOCK_ACCESS "):
+		recType = "LANDLOCK_ACCESS"
+	case strings.HasPrefix(line, "type=LANDLOCK_DOMAIN "):
+		recType = "LANDLOCK_DOMAIN"
 	default:
 		return
 	}
 
 	ts, eventID, ok := parseAuditHeader(line)
-	if !ok || ts < a.cutoff-a.lookback || (a.until > 0 && ts >= a.until) {
+	if !ok || (a.until > 0 && ts >= a.until) {
+		return
+	}
+	if recType == "LANDLOCK_DOMAIN" {
+		f := parseFields(line)
+		if f.get("status") == "allocated" {
+			if domain := f.get("domain"); domain != "" {
+				exe := f.getDecoded("exe")
+				comm := f.getDecoded("comm")
+				if comm != "" || exe != "" {
+					a.landlockDomains[domain] = fmt.Sprintf("comm=%s exe=%s", orQ(comm), orQ(exe))
+				}
+			}
+		}
+		return
+	}
+	if ts < a.cutoff-a.lookback {
 		return
 	}
 	inWindow := ts >= a.cutoff
@@ -450,6 +472,17 @@ func (a *analyzer) processLine(line string) {
 	case "SECCOMP":
 		if inWindow {
 			a.counts[syscallEntry("SECCOMP", parseFields(line))]++
+		}
+	case "LANDLOCK_ACCESS":
+		if inWindow {
+			f := parseFields(line)
+			domain := f.get("domain")
+			subject := a.landlockDomains[domain]
+			if subject == "" {
+				subject = "domain=" + orQ(domain)
+			}
+			a.counts[fmt.Sprintf("LANDLOCK_DENIED blockers=%s %s",
+				orQ(f.get("blockers")), subject)]++
 		}
 	case "AVC":
 		if !inWindow {
@@ -529,18 +562,6 @@ func (a *analyzer) scanReader(r io.Reader) error {
 	return sc.Err()
 }
 
-func (a *analyzer) scanFile(path string) error {
-	fh, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer fh.Close()
-	if err := a.scanReader(fh); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	return nil
-}
-
 func (a *analyzer) finalize() map[string]int {
 	for _, ev := range a.pending {
 		if ev.otherSubvol != stateMatched && ev.ruleOK != stateMatched {
@@ -572,6 +593,42 @@ func formatCounts(w io.Writer, counts map[string]int) {
 	}
 }
 
+func run(cutoff, until, lookback int64, files []string, out io.Writer) error {
+	var opened []*os.File
+	defer func() {
+		for _, f := range opened {
+			f.Close()
+		}
+	}()
+	for _, path := range files {
+		fh, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		opened = append(opened, fh)
+	}
+
+	if err := confineLandlockDenyAll(); err != nil {
+		return fmt.Errorf("landlock: %w", err)
+	}
+
+	a := newAnalyzer(cutoff, until, lookback)
+	if len(opened) == 0 {
+		if err := a.scanReader(os.Stdin); err != nil {
+			return err
+		}
+	} else {
+		for i, fh := range opened {
+			if err := a.scanReader(fh); err != nil {
+				return fmt.Errorf("%s: %w", files[i], err)
+			}
+		}
+	}
+
+	formatCounts(out, a.finalize())
+	return nil
+}
+
 func main() {
 	cutoff := flag.Int64("cutoff", 0, "window start epoch (inclusive)")
 	until := flag.Int64("until", 0, "window end epoch (exclusive; 0 disables upper bound)")
@@ -583,21 +640,8 @@ func main() {
 		os.Exit(2)
 	}
 
-	a := newAnalyzer(*cutoff, *until, *lookback)
-	files := flag.Args()
-	if len(files) == 0 {
-		if err := a.scanReader(os.Stdin); err != nil {
-			fmt.Fprintf(os.Stderr, "audit-alerts: %v\n", err)
-			os.Exit(1)
-		}
-	} else {
-		for _, path := range files {
-			if err := a.scanFile(path); err != nil {
-				fmt.Fprintf(os.Stderr, "audit-alerts: %v\n", err)
-				os.Exit(1)
-			}
-		}
+	if err := run(*cutoff, *until, *lookback, flag.Args(), os.Stdout); err != nil {
+		fmt.Fprintf(os.Stderr, "audit-alerts: %v\n", err)
+		os.Exit(1)
 	}
-
-	formatCounts(os.Stdout, a.finalize())
 }
