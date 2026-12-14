@@ -76,6 +76,9 @@ pub(crate) fn confine(
         ruleset = add_optional_path_rule(ruleset, Path::new(ro_path), ro_noexec)?;
     }
 
+    // SQLite's unixRandomness opens /dev/urandom at runtime.
+    ruleset = add_optional_path_rule(ruleset, Path::new("/dev/urandom"), AccessFs::ReadFile.into())?;
+
     for &port in connect_tcp_ports {
         ruleset = ruleset
             .add_rule(NetPort::new(port, AccessNet::ConnectTcp))
@@ -156,6 +159,12 @@ mod tests {
 
             let err = std::fs::read(&denied_file).expect_err("read outside allowed dirs must fail");
             assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+
+            let mut urandom = std::fs::File::open("/dev/urandom")
+                .expect("read-only open of /dev/urandom should succeed");
+            let mut buf = [0u8; 8];
+            std::io::Read::read_exact(&mut urandom, &mut buf)
+                .expect("read from /dev/urandom should succeed");
             return;
         }
 

@@ -171,27 +171,34 @@ type bootCandidate struct {
 	match func(fieldMap) bool
 }
 
+type landlockAccess struct {
+	blockers string
+	domain   string
+}
+
 type analyzer struct {
-	cutoff          int64
-	until           int64
-	lookback        int64
-	counts          map[string]int
-	pending         map[string]*pendingEvent
-	bootPIDs        map[string]bool
-	execBootCand    map[string]bootCandidate
-	landlockDomains map[string]string
+	cutoff           int64
+	until            int64
+	lookback         int64
+	counts           map[string]int
+	pending          map[string]*pendingEvent
+	bootPIDs         map[string]bool
+	execBootCand     map[string]bootCandidate
+	landlockDomains  map[string]string
+	landlockAccesses map[landlockAccess]int
 }
 
 func newAnalyzer(cutoff, until, lookback int64) *analyzer {
 	return &analyzer{
-		cutoff:          cutoff,
-		until:           until,
-		lookback:        lookback,
-		counts:          map[string]int{},
-		pending:         map[string]*pendingEvent{},
-		bootPIDs:        map[string]bool{},
-		execBootCand:    map[string]bootCandidate{},
-		landlockDomains: map[string]string{},
+		cutoff:           cutoff,
+		until:            until,
+		lookback:         lookback,
+		counts:           map[string]int{},
+		pending:          map[string]*pendingEvent{},
+		bootPIDs:         map[string]bool{},
+		execBootCand:     map[string]bootCandidate{},
+		landlockDomains:  map[string]string{},
+		landlockAccesses: map[landlockAccess]int{},
 	}
 }
 
@@ -429,9 +436,10 @@ func (a *analyzer) processLine(line string) {
 		recType = "AVC"
 	case strings.HasPrefix(line, "type=SECCOMP "):
 		recType = "SECCOMP"
-	case strings.HasPrefix(line, "type=LANDLOCK_ACCESS "):
+	// auditd versions predating Landlock audit support emit numeric AUDIT_LANDLOCK_{ACCESS,DOMAIN}.
+	case strings.HasPrefix(line, "type=LANDLOCK_ACCESS "), strings.HasPrefix(line, "type=UNKNOWN[1423] "):
 		recType = "LANDLOCK_ACCESS"
-	case strings.HasPrefix(line, "type=LANDLOCK_DOMAIN "):
+	case strings.HasPrefix(line, "type=LANDLOCK_DOMAIN "), strings.HasPrefix(line, "type=UNKNOWN[1424] "):
 		recType = "LANDLOCK_DOMAIN"
 	default:
 		return
@@ -476,13 +484,12 @@ func (a *analyzer) processLine(line string) {
 	case "LANDLOCK_ACCESS":
 		if inWindow {
 			f := parseFields(line)
-			domain := f.get("domain")
-			subject := a.landlockDomains[domain]
-			if subject == "" {
-				subject = "domain=" + orQ(domain)
-			}
-			a.counts[fmt.Sprintf("LANDLOCK_DENIED blockers=%s %s",
-				orQ(f.get("blockers")), subject)]++
+			// Defer domain->subject resolution to finalize(): the kernel emits
+			// LANDLOCK_DOMAIN lazily right after the first LANDLOCK_ACCESS.
+			a.landlockAccesses[landlockAccess{
+				blockers: f.get("blockers"),
+				domain:   f.get("domain"),
+			}]++
 		}
 	case "AVC":
 		if !inWindow {
@@ -567,6 +574,13 @@ func (a *analyzer) finalize() map[string]int {
 		if ev.otherSubvol != stateMatched && ev.ruleOK != stateMatched {
 			a.counts[ev.entry]++
 		}
+	}
+	for ev, n := range a.landlockAccesses {
+		subject := a.landlockDomains[ev.domain]
+		if subject == "" {
+			subject = "domain=" + orQ(ev.domain)
+		}
+		a.counts[fmt.Sprintf("LANDLOCK_DENIED blockers=%s %s", orQ(ev.blockers), subject)] += n
 	}
 	return a.counts
 }

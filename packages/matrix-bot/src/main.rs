@@ -310,22 +310,29 @@ fn main() -> Result<()> {
     std::fs::create_dir_all(&cfg.state_dir)
         .with_context(|| format!("ensure state directory {}", cfg.state_dir.display()))?;
 
+    // Probe CPU parallelism and load system TLS roots before Landlock so Tokio
+    // and rustls do not trigger denied probes on /proc, /sys, or /etc/pki.
+    let worker_threads = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1);
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()?;
+
     // Apply Landlock before starting the multi-threaded Tokio runtime so every
     // worker thread inherits the confinement domain.
     landlock::confine(&cfg.state_dir, &connect_ports, bind_port)?;
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(worker_threads)
         .enable_all()
         .build()
         .context("build Tokio runtime")?;
 
-    runtime.block_on(run(cfg))
+    runtime.block_on(run(cfg, http))
 }
 
-async fn run(cfg: RuntimeConfig) -> Result<()> {
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .build()?;
+async fn run(cfg: RuntimeConfig, http: reqwest::Client) -> Result<()> {
     let matrix_session = MatrixSession {
         meta: SessionMeta {
             user_id: cfg.user_id,

@@ -188,13 +188,11 @@ in
       };
 
       # systemd-journal-remote parses untrusted journal streams from Incus guests
-      # over incusbr0:19532 directly on the host. Start in complain mode until
-      # verified against live guest uploads and rotation.
+      # over incusbr0:19532 directly on the host.
       systemd-journal-remote = {
         binary = "${config.systemd.package}/lib/systemd/systemd-journal-remote";
         # mediate_deleted lets O_TMPFILE journal rotation linkat() match /var/log/journal/remote/**.
         extraFlags = [ "mediate_deleted" ];
-        state = "complain";
         rules = ''
           # Guest journal uploads traverse the IPv4-only incusbr0 bridge.
           network inet stream,
@@ -218,10 +216,8 @@ in
 
       # nix-daemon is invoked via the multi-call nix binary, so attach this
       # unattached named profile explicitly through systemd AppArmorProfile=
-      # without confining interactive CLI nix invocations. Start in complain
-      # mode until verified across nixos-rebuild, substituter fetches, and GC.
+      # without confining interactive CLI nix invocations.
       nix-daemon = {
-        state = "complain";
         rules = ''
           include <abstractions/nameservice>
           include <abstractions/ssl_certs>
