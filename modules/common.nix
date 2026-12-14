@@ -8,7 +8,10 @@ let
   maintenanceSchedule = import ./maintenance-schedule.nix;
 in
 {
-  imports = [ ./cachix.nix ];
+  imports = [
+    ./cachix.nix
+    ./service-hardening.nix
+  ];
 
   # Keep users, Nix channels, and /tmp strictly declarative.
   users.mutableUsers = false;

@@ -35,6 +35,10 @@ in
   # Provide the host and every Incus guest with a shared recursive cache.
   # Unbound listens on loopback; Incus dnsmasq follows the host's resolv.conf
   # and provides the resolver to guests over the managed bridge.
+  # Disable systemd-resolved (enabled by default with networkd) so host DNS
+  # goes directly to Unbound and no mDNS/LLMNR listeners are opened.
+  services.resolved.enable = false;
+
   services.unbound = {
     enable = true;
     resolveLocalQueries = true;
