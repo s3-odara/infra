@@ -59,7 +59,7 @@ done
 
 ## Matrix bot（`@invite-bot`）の暗号ストア・cross-signing 初期化
 
-新規セットアップ時、または既存ストアへ cross-signing を有効化するときに 1 回だけ実行する。既存デバイス鍵は保持される。パスワードは `matrix-bot.env` へ保存不要（`MATRIX_PASSWORD` でも渡せる）。
+新規セットアップ時、または既存ストアへ cross-signing を有効化するときに 1 回だけ実行する。既存デバイス鍵は保持される。パスワードは `MATRIX_PASSWORD` または標準入力で渡す。
 
 ```bash
 incus exec tuwunel -- systemctl stop matrix-bot.service
@@ -68,15 +68,25 @@ printf '%s\n' "$pw" | incus exec tuwunel -- sh -c '
   bot=$(systemctl show -p ExecStart --value matrix-bot.service)
   bot=${bot#*path=}; bot=${bot%%[ ;]*}
   exec systemd-run --wait --pipe \
-    -p User=matrix-bot -p Group=matrix-bot -p StateDirectory=matrix-bot \
-    -p EnvironmentFile=/run/secrets/rendered/matrix-bot.env \
+    -p User=matrix-bot -p Group=matrix-bot \
+    -p StateDirectory=matrix-bot -p PrivateTmp=true \
+    -p LoadCredential=matrix-bot-access-token:/run/secrets/matrix_bot_access_token \
+    -p LoadCredential=matrix-bot-device-id:/run/secrets/matrix_bot_device_id \
     "$bot" --initialize-crypto-store
 '
 unset pw
 incus exec tuwunel -- systemctl start matrix-bot.service
 ```
 
-`bot event=crypto_store_initialized` が出れば完了。
+`bot event=crypto_store_initialized` が出れば完了。新規に制御 DM ルームを作成して参加させる場合は、同様に `--join-control-room '<room_id>'` を 1 回だけ実行する。
+
+### `@invite-bot` の非管理者化と SOPS 移行
+
+登録トークン発行とローカルメディア削除は専用管理者アカウント（`tuwunel_admin_access_token`）で実行し、`@invite-bot` 自身は非管理者かつ固定 DM ルーム（`matrix_bot_control_room_id`）のみを監視する。既存環境から移行する手順は次のとおり。
+
+1. Tuwunel に管理 API 専用の管理者アカウントを作成してアクセストークンを取得し、`nix run .#sops -- edit secrets/guests/<HOST>/tuwunel/secrets.sops.yaml` で `tuwunel_admin_access_token` と、現在の `@odara` ↔ `@invite-bot` DM のルーム ID（`matrix_bot_control_room_id`）を登録する。
+2. `tuwunel` ゲストへデプロイし、`meetd.service` / `matrix-bot.service` / `tuwunel-admin-invite.socket` / `meetd-control.socket` の起動と `invite`・`call create`・`call close`・`meet.odarah.org`・`tuwunel-local-media-prune` を確認する。
+3. 動作確認後、`@invite-bot:matrix.odarah.org` から Tuwunel の管理者権限を剥奪する（デバイス鍵・E2EE ストアの再初期化は不要）。
 
 ## 更新スクリプトの注意点
 

@@ -21,6 +21,7 @@
 - **`me` を Nix `trusted-users` に入れない**: `trusted-users` はパスワードレス root 相当のため追加しない。管理端末からホストへ直接転送する場合は `nix copy --to ssh-ng://` ではなく、NAR を SSH 転送して root で `nix-store --import` する（[導入と運用](operations.md)）。
 - **モノリシックカーネルと auditd ロック**: ホストカーネルは `CONFIG_MODULES=n`（Clang 22 / `KMALLOC_PARTITION_TYPED`）で構築し、`auditd` は起動後に `-e 2` でロックする。
 - **多層閉じ込め（AppArmor / Landlock）**: ホストの主要サービスは AppArmor（enforce）で閉じ込め、シークレット領域を `audit deny` で保護する。カスタムパッケージ（`matrix-bot` / `audit-alerts` / `nix-store-dedup`）はプロセス自身で Landlock を適用する。
+- **Matrix bot の特権分離**: `tuwunel` ゲストのボット系は、管理 API 専用（`tuwunel-admin`、`Accept=yes` socket activation + `PollLimit`、C 依存ゼロ）・Meet 通話管理と公開 HTTP（`meetd`、C 依存ゼロ）・非管理者 Matrix 同期クライアント（`matrix-bot`、固定制御 DM ルームとサーバー側 `/sync` フィルタ）の 3 プロセスへ別 UID・Landlock・`0600` Unix ソケットで分離している。
 - **ゲストログ集約**: 各ゲストは `10.77.3.1:19532` のホスト `systemd-journal-remote` へ journal を送信する。ログ内のメタデータ偽装は可能だが、`SplitMode = "host"` により TCP 送信元 IP 単位でファイル分離され、送信済みログをゲスト側から削除できない。
 
 ## Incus Network ACL の補集合設計
