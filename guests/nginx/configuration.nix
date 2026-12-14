@@ -148,7 +148,16 @@ in
       CapabilityBoundingSet = lib.mkForce [ "CAP_NET_BIND_SERVICE" ];
       LimitNOFILE = 16384;
       MemoryDenyWriteExecute = lib.mkForce true;
-      SystemCallFilter = lib.mkForce (systemdHardening.SystemCallFilter ++ [ "~@resources" ]);
+      # pkgs.nginx is built with --with-file-aio and calls io_setup/io_destroy
+      # on worker lifecycle; allow only those so io_uring_* stays blocked.
+      SystemCallFilter = lib.mkForce (
+        systemdHardening.SystemCallFilter
+        ++ [
+          "io_setup"
+          "io_destroy"
+          "~@resources"
+        ]
+      );
       InaccessiblePaths = [
         "-/var/lib/acme"
         "-/run/secrets"

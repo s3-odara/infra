@@ -45,7 +45,15 @@ in
     bindsTo = [ "sys-subsystem-net-devices-incusbr0.device" ];
     partOf = [ "incus.service" ];
     wantedBy = [ "sys-subsystem-net-devices-incusbr0.device" ];
-    socketConfig.BindToDevice = "incusbr0";
+    socketConfig = {
+      BindToDevice = "incusbr0";
+      # Reset upstream's dual-stack ListenStream=19532 so the socket stays IPv4-only
+      # on IPv6-disabled hosts (avoiding IPv4-mapped IPv6 addresses in AppArmor).
+      ListenStream = [
+        ""
+        "0.0.0.0:19532"
+      ];
+    };
   };
   networking.firewall.interfaces.incusbr0.allowedTCPPorts = [ 19532 ];
 
