@@ -22,6 +22,7 @@ let
   # disconnected paths (systemd/...) and are re-rooted at / by attach_disconnected.
   systemdSocketRules = ''
     /{,run/}systemd/journal/dev-log w,
+    /{,run/}systemd/journal/socket w,
     /{,run/}systemd/notify w,
   '';
 
@@ -30,12 +31,13 @@ let
     {
       binary ? null,
       rules,
-      flags ? [ "attach_disconnected" ],
+      extraFlags ? [ ],
       state ? "enforce",
     }:
     let
       binaryClause = lib.optionalString (binary != null) " ${binary}";
-      flagsClause = lib.optionalString (flags != [ ]) " flags=(${lib.concatStringsSep ", " flags})";
+      flags = [ "attach_disconnected" ] ++ extraFlags;
+      flagsClause = " flags=(${lib.concatStringsSep ", " flags})";
     in
     {
       inherit state;
@@ -190,6 +192,8 @@ in
       # verified against live guest uploads and rotation.
       systemd-journal-remote = {
         binary = "${config.systemd.package}/lib/systemd/systemd-journal-remote";
+        # mediate_deleted lets O_TMPFILE journal rotation linkat() match /var/log/journal/remote/**.
+        extraFlags = [ "mediate_deleted" ];
         state = "complain";
         rules = ''
           ${inetRules [ "stream" ]}
@@ -204,6 +208,8 @@ in
           /etc/systemd/journal-remote.conf.d/{,**} r,
           /var/log/journal/remote/ rw,
           /var/log/journal/remote/** mrwkl,
+          @{PROC}/cmdline r,
+          @{PROC}/sys/kernel/osrelease r,
           @{PROC}/sys/kernel/random/boot_id r,
           owner @{PROC}/@{pid}/** r,
         '';
@@ -248,6 +254,8 @@ in
           mount options=(rw, rprivate) -> /,
 
           ${systemdSocketRules}
+          # Disconnected nsfs (/proc/self/ns/mnt) and /proc/self/root resolve to /.
+          / r,
           /etc/nix/{,**} r,
           /etc/ssl/{,**} r,
           /etc/static/{,**} r,

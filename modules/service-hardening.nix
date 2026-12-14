@@ -18,9 +18,11 @@ in
       "AF_UNIX"
       "AF_NETLINK"
     ];
+    # dbus-broker uses memfd_create for broker policy/message buffers.
     SystemCallFilter = systemdHardening.SystemCallFilter ++ [
       "@setuid"
       "capset"
+      "memfd_create"
     ];
   };
 
