@@ -1,0 +1,75 @@
+{ lib, ... }:
+
+let
+  systemdHardening = (import ./systemd-hardening.nix).service;
+in
+{
+  # dbus-broker-launch cannot run as messagebus because it drops privileges for
+  # dbus-broker, emits audit records, and activates systemd units.
+  systemd.services.dbus-broker.serviceConfig = systemdHardening // {
+    # dbus-broker drops to messagebus and inspects /proc/<pid> of peer clients.
+    ProtectProc = "default";
+    CapabilityBoundingSet = [
+      "CAP_AUDIT_WRITE"
+      "CAP_SETGID"
+      "CAP_SETUID"
+    ];
+    RestrictAddressFamilies = [
+      "AF_UNIX"
+      "AF_NETLINK"
+    ];
+    SystemCallFilter = systemdHardening.SystemCallFilter ++ [
+      "@setuid"
+      "capset"
+    ];
+  };
+
+  systemd.services.nscd.serviceConfig = systemdHardening // {
+    ProtectHome = lib.mkForce true;
+    # glibc getaddrinfo queries interface addresses over NETLINK_ROUTE.
+    RestrictAddressFamilies = systemdHardening.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
+    # Keep /run/nscd/socket accessible to non-root clients.
+    UMask = "0022";
+  };
+
+  # Hosts and guests set max-jobs = 0 (substituter fetches only, no local builds),
+  # so nix-daemon does not need build namespaces or host write access outside /nix.
+  systemd.services.nix-daemon.serviceConfig = systemdHardening // {
+    CapabilityBoundingSet = [
+      "CAP_CHOWN"
+      "CAP_DAC_OVERRIDE"
+      "CAP_DAC_READ_SEARCH"
+      "CAP_FOWNER"
+      "CAP_SYS_PTRACE"
+    ];
+    # Follow GC root symlinks under /root and /home (e.g. flake-registry.json).
+    ProtectHome = "read-only";
+    # GC's findRuntimeRoots() scans /proc/<pid> of all running processes.
+    ProtectProc = "default";
+    ReadWritePaths = [ "/nix" ];
+    RestrictAddressFamilies = systemdHardening.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
+    SystemCallFilter = systemdHardening.SystemCallFilter ++ [ "@chown" ];
+    # Keep newly created store paths and daemon state readable by non-root clients.
+    UMask = "0022";
+  };
+
+  # Delegate store GC and /proc root scanning to nix-daemon so nix-gc only needs
+  # to prune profile generations and talk to the daemon socket.
+  systemd.services.nix-gc = {
+    after = [ "nix-daemon.socket" ];
+    requires = [ "nix-daemon.socket" ];
+    environment.NIX_REMOTE = "daemon";
+    serviceConfig = systemdHardening // {
+      CapabilityBoundingSet = [
+        "CAP_DAC_OVERRIDE"
+        "CAP_DAC_READ_SEARCH"
+        "CAP_FOWNER"
+      ];
+      PrivateNetwork = true;
+      ReadWritePaths = [ "/nix/var/nix/profiles" ];
+      RestrictAddressFamilies = [ "AF_UNIX" ];
+      # Keep profile symlinks readable by non-root nix clients.
+      UMask = "0022";
+    };
+  };
+}

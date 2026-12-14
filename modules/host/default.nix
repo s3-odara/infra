@@ -8,6 +8,7 @@
 
 let
   maintenanceSchedule = import ../maintenance-schedule.nix;
+  systemdHardening = import ../systemd-hardening.nix;
 in
 {
   imports = [
@@ -61,6 +62,8 @@ in
   boot.initrd.includeDefaultModules = false;
   # Incus requests this for VM support, which container-only hosts omit.
   boot.kernelModules.vhost_vsock = lib.mkForce false;
+  # Omit classic dbus-daemon (libdbus) from stage 1; systemctl falls back to its private socket.
+  boot.initrd.systemd.dbus.enable = false;
   boot.initrd.systemd.tpm2.enable = false;
   systemd.tpm2.enable = false;
   # All mounts are declared explicitly via disko/fstab; disable implicit GPT
@@ -132,6 +135,13 @@ in
     enable = true;
     # Prefer the current stable release over the NixOS module's LTS default.
     package = pkgs.incus;
+  };
+
+  # lxcfs mounts /var/lib/lxcfs in the host mount namespace for Incus guests,
+  # so only apply restrictions that do not create a private mount namespace.
+  systemd.services.lxcfs.serviceConfig = systemdHardening.process // {
+    PrivateNetwork = true;
+    RestrictAddressFamilies = [ "AF_UNIX" ];
   };
 
   services.chrony = {

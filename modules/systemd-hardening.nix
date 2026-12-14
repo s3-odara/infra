@@ -1,20 +1,26 @@
 let
-  service = {
+  # Restrictions that do not create a private mount namespace.
+  process = {
+    LockPersonality = true;
+    MemoryDenyWriteExecute = true;
+    ProtectClock = true;
+    ProtectHostname = true;
+    RestrictRealtime = true;
+    SystemCallArchitectures = "native";
+  };
+
+  service = process // {
     CapabilityBoundingSet = "";
     InaccessiblePaths = [
       "-/etc/nixos-secrets"
       "-/var/lib/sops-nix"
     ];
-    LockPersonality = true;
-    MemoryDenyWriteExecute = true;
     NoNewPrivileges = true;
     PrivateDevices = true;
     PrivateIPC = true;
     PrivateTmp = true;
-    ProtectClock = true;
     ProtectControlGroups = true;
     ProtectHome = true;
-    ProtectHostname = true;
     ProtectKernelLogs = true;
     ProtectKernelModules = true;
     ProtectKernelTunables = true;
@@ -27,10 +33,8 @@ let
       "AF_INET6"
     ];
     RestrictNamespaces = true;
-    RestrictRealtime = true;
     RestrictSUIDSGID = true;
     StateDirectoryMode = "0700";
-    SystemCallArchitectures = "native";
     SystemCallFilter = [
       "@system-service"
       "~@privileged"
@@ -43,7 +47,7 @@ let
   };
 in
 {
-  inherit service base;
+  inherit process service base;
 
   backup = base // {
     # Read service-owned state and connect to Knot's control socket without

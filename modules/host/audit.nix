@@ -6,6 +6,7 @@
 
 let
   hasSecrets = config.infra.host.secrets.enable;
+  systemdHardening = (import ../systemd-hardening.nix).service;
   # Hosts lock root and restrict SSH to `me`, so any session with a login UID
   # set (auid != unset) represents a logged-in user rather than a daemon.
   loggedIn = "-F auid!=unset";
@@ -49,6 +50,23 @@ in
 
   # Avoid duplicating auditd records into journald and evicting system logs.
   systemd.sockets."systemd-journald-audit".enable = false;
+
+  # auditd must stay in the initial network namespace to register with
+  # NETLINK_AUDIT, keep CAP_SYS_NICE for its default priority_boost, and read
+  # peer /proc/<pid> entries for log_format = "ENRICHED".
+  systemd.services.auditd.serviceConfig = systemdHardening // {
+    CapabilityBoundingSet = [
+      "CAP_AUDIT_CONTROL"
+      "CAP_AUDIT_READ"
+      "CAP_AUDIT_WRITE"
+      "CAP_SYS_NICE"
+    ];
+    ProtectProc = "default";
+    RestrictAddressFamilies = [
+      "AF_UNIX"
+      "AF_NETLINK"
+    ];
+  };
 
   # Ensure /boot and /run/wrappers/bin/doas exist before loading path watches.
   systemd.services.audit-rules-nixos.after = [
