@@ -1,6 +1,12 @@
-{ lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
+  journalRemotePort = config.services.journald.remote.port;
   maintenanceSchedule = import ../maintenance-schedule.nix;
   systemdHardening = (import ../systemd-hardening.nix).service;
   journalVacuum = pkgs.writeShellApplication {
@@ -27,6 +33,11 @@ in
   systemd.services.systemd-journal-remote.serviceConfig = systemdHardening // {
     MemoryMax = "256M";
     TasksMax = 64;
+    # Guest journal uploads traverse the IPv4-only incusbr0 bridge.
+    RestrictAddressFamilies = [
+      "AF_UNIX"
+      "AF_INET"
+    ];
   };
 
   systemd.sockets.systemd-journal-remote = {
@@ -44,18 +55,16 @@ in
     requires = [ "incus.service" ];
     bindsTo = [ "sys-subsystem-net-devices-incusbr0.device" ];
     partOf = [ "incus.service" ];
-    wantedBy = [ "sys-subsystem-net-devices-incusbr0.device" ];
-    socketConfig = {
-      BindToDevice = "incusbr0";
-      # Reset upstream's dual-stack ListenStream=19532 so the socket stays IPv4-only
-      # on IPv6-disabled hosts (avoiding IPv4-mapped IPv6 addresses in AppArmor).
-      ListenStream = [
-        ""
-        "0.0.0.0:19532"
-      ];
-    };
+    wantedBy = lib.mkForce [ "sys-subsystem-net-devices-incusbr0.device" ];
+    # Override services.journald.remote's dual-stack listenStreams; incusbr0
+    # carries IPv4-only guest journal uploads (avoiding IPv4-mapped IPv6).
+    listenStreams = lib.mkForce [
+      ""
+      "0.0.0.0:${toString journalRemotePort}"
+    ];
+    socketConfig.BindToDevice = "incusbr0";
   };
-  networking.firewall.interfaces.incusbr0.allowedTCPPorts = [ 19532 ];
+  networking.firewall.interfaces.incusbr0.allowedTCPPorts = [ journalRemotePort ];
 
   systemd.services.guest-journal-vacuum = {
     description = "Expire archived remote guest journals";
