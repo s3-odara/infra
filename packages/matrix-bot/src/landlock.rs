@@ -71,13 +71,14 @@ pub(crate) fn confine(
     // SQLite writes spill/journal files to TMPDIR (isolated by PrivateTmp=true).
     ruleset = add_optional_path_rule(ruleset, &std::env::temp_dir(), rw_noexec)?;
 
-    // reqwest/rustls loads system CA roots on client build; tzdata/locales live under /nix/store.
-    for ro_path in ["/nix/store", "/etc/ssl", "/etc/static/ssl"] {
-        ruleset = add_optional_path_rule(ruleset, Path::new(ro_path), ro_noexec)?;
-    }
+    // tzdata/locales live under /nix/store (TLS roots are loaded before confine).
+    ruleset = add_optional_path_rule(ruleset, Path::new("/nix/store"), ro_noexec)?;
 
-    // SQLite's unixRandomness opens /dev/urandom at runtime.
-    ruleset = add_optional_path_rule(ruleset, Path::new("/dev/urandom"), AccessFs::ReadFile.into())?;
+    // SQLite's unixRandomness opens /dev/urandom, and glibc's __get_nprocs()
+    // reads /sys/devices/system/cpu/online when worker threads expand malloc arenas.
+    for ro_file in ["/dev/urandom", "/sys/devices/system/cpu/online"] {
+        ruleset = add_optional_path_rule(ruleset, Path::new(ro_file), AccessFs::ReadFile.into())?;
+    }
 
     for &port in connect_tcp_ports {
         ruleset = ruleset
@@ -165,6 +166,12 @@ mod tests {
             let mut buf = [0u8; 8];
             std::io::Read::read_exact(&mut urandom, &mut buf)
                 .expect("read from /dev/urandom should succeed");
+
+            if Path::new("/sys/devices/system/cpu/online").exists() {
+                let online = std::fs::read_to_string("/sys/devices/system/cpu/online")
+                    .expect("read of /sys/devices/system/cpu/online should succeed");
+                assert!(!online.trim().is_empty());
+            }
             return;
         }
 

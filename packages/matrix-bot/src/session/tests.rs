@@ -263,12 +263,11 @@ fn test_http() -> reqwest::Client {
 
 async fn open(server: &Server, path: &Path, mode: StartupMode) -> Result<Client> {
     let http = test_http();
+    let prepared = PreparedSession::prepare(mode, path.to_path_buf()).unwrap();
     tokio::time::timeout(Duration::from_secs(15), async {
         match mode {
-            StartupMode::Restore => super::restore(&http, &server.url, path, session()).await,
-            StartupMode::Initialize => {
-                open_guarded(&http, &server.url, path, session(), StartupMode::Initialize).await
-            }
+            StartupMode::Restore => prepared.restore(&http, &server.url, session()).await,
+            StartupMode::Initialize => prepared.open_guarded(&http, &server.url, session()).await,
         }
     })
     .await
@@ -281,9 +280,10 @@ async fn initialize_with_password(
     read_password: impl FnOnce() -> Result<String>,
 ) -> Result<()> {
     let http = test_http();
+    let prepared = PreparedSession::prepare(StartupMode::Initialize, path.to_path_buf()).unwrap();
     tokio::time::timeout(
         Duration::from_secs(15),
-        initialize(&http, &server.url, path, session(), read_password),
+        prepared.initialize(&http, &server.url, session(), read_password),
     )
     .await
     .expect("initialization timed out")

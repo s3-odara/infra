@@ -243,10 +243,10 @@ in
           # GC findRuntimeRoots() inspects /proc/<pid>/{exe,fd,maps} of peers.
           ptrace (read) peer=**,
 
-          # Worker mount namespaces remount the read-only /nix/store writable.
-          mount options=(rw, bind) -> /nix/store/,
-          mount options=(rw, remount, bind) -> /nix/store/,
-          mount options=(ro, remount, bind) -> /nix/store/,
+          # Worker mount namespaces bind-mount /nix/store onto itself and remount it
+          # writable while preserving host mount flags (nosuid, nodev, noatime).
+          mount options=(rw, bind) /nix/store/ -> /nix/store/,
+          remount options in (rw, ro, nosuid, nodev, noatime, bind) /nix/store/,
           mount options=(rw, rslave) -> /,
           mount options=(rw, rprivate) -> /,
 

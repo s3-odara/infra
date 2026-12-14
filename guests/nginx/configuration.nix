@@ -190,8 +190,6 @@ in
       UMask = "0027";
       CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
       AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
-      PrivateMounts = true;
-      SystemCallErrorNumber = "EPERM";
       # Keep @chown: Caddy's file logger can preserve ownership on rotation.
       SystemCallFilter = systemdHardening.SystemCallFilter ++ [ "@chown" ];
       # Leave the ACME certificate readable.

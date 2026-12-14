@@ -1,10 +1,16 @@
 //! Startup checks around the SDK's normal persistent-store/session lifecycle.
 
-use std::{collections::BTreeMap, fs, io::ErrorKind, path::Path, time::Duration};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail, ensure};
 use matrix_sdk::{
-    Client, SqliteCryptoStore,
+    Client, SqliteCryptoStore, SqliteStoreConfig,
     authentication::matrix::MatrixSession,
     config::SyncSettings,
     encryption::CrossSigningResetAuthType,
@@ -136,128 +142,156 @@ fn fresh_store_directory(path: &Path) -> Result<bool> {
     }
 }
 
-async fn check_store(
-    path: &Path,
-    session: &MatrixSession,
+pub(crate) struct PreparedSession {
     mode: StartupMode,
-    server: Option<&IdentityKeys>,
-) -> Result<()> {
-    if !existing_crypto_database(path)? {
-        ensure!(
-            mode == StartupMode::Initialize && server.is_none(),
-            "existing device requires its original crypto database"
-        );
-        ensure!(
-            fresh_store_directory(path)?,
-            "initialization requires a fresh store directory"
-        );
-        return Ok(()); // Only the SDK, during explicit initialization, creates it.
-    }
-    ensure!(
-        mode == StartupMode::Initialize || server.is_some(),
-        "server device has no registered keys"
-    );
-    // restore_session creates an account if missing, so inspect it first.
-    let store = SqliteCryptoStore::open(path, None).await?;
-    let account = store
-        .load_account()
-        .await?
-        .context("saved crypto account is missing; refusing to generate replacement keys")?;
-    ensure!(
-        account.user_id() == session.meta.user_id && account.device_id() == session.meta.device_id,
-        "crypto account belongs to a different user or device"
-    );
-    if let Some(server) = server {
-        check_keys(&account.identity_keys(), server)?;
-    }
-    Ok(())
+    store_path: PathBuf,
+    store_config: SqliteStoreConfig,
+    sdk_http: reqwest::Client,
 }
 
-async fn open_guarded(
-    http: &reqwest::Client,
-    homeserver: &str,
-    path: &Path,
-    session: MatrixSession,
-    mode: StartupMode,
-) -> Result<Client> {
-    ensure!(
-        mode == StartupMode::Initialize || existing_crypto_database(path)?,
-        "crypto database is missing; restore the original store"
-    );
-    let whoami = http
-        .get(format!("{homeserver}/_matrix/client/v3/account/whoami"))
-        .bearer_auth(&session.tokens.access_token)
-        .send()
-        .await?
-        .error_for_status()?
-        .json::<WhoAmI>()
-        .await?;
-    check_session(&whoami, &session)?;
-    let mut server = query_keys(http, homeserver, &session).await?;
-    check_store(path, &session, mode, server.as_ref()).await?;
-
-    // Let the SDK configure all stores and their locks, using the inspected path.
-    let mut builder = Client::builder()
-        .homeserver_url(homeserver)
-        .sqlite_store(path, None)
-        .with_decryption_settings(DecryptionSettings {
-            sender_device_trust_requirement: TrustRequirement::CrossSigned,
+impl PreparedSession {
+    /// Build the SDK HTTP client (loading TLS roots) and SQLite pool config
+    /// (probing CPU count via num_cpus) before Landlock confinement.
+    pub(crate) fn prepare(mode: StartupMode, store_path: PathBuf) -> Result<Self> {
+        let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(30));
+        if mode == StartupMode::Initialize {
+            // Tuwunel uses rightmost_x_forwarded_for for password UIAA; direct localhost calls need this header.
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                HeaderName::from_static("x-forwarded-for"),
+                HeaderValue::from_static("127.0.0.1"),
+            );
+            builder = builder.default_headers(headers);
+        }
+        let store_config = SqliteStoreConfig::new(&store_path);
+        Ok(Self {
+            mode,
+            store_path,
+            store_config,
+            sdk_http: builder.build()?,
         })
-        .with_room_key_recipient_strategy(CollectStrategy::IdentityBasedStrategy);
-    if mode == StartupMode::Initialize {
-        // Tuwunel uses rightmost_x_forwarded_for for password UIAA; direct localhost calls need this header.
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            HeaderName::from_static("x-forwarded-for"),
-            HeaderValue::from_static("127.0.0.1"),
+    }
+
+    async fn check_store(
+        &self,
+        session: &MatrixSession,
+        server: Option<&IdentityKeys>,
+    ) -> Result<()> {
+        if !existing_crypto_database(&self.store_path)? {
+            ensure!(
+                self.mode == StartupMode::Initialize && server.is_none(),
+                "existing device requires its original crypto database"
+            );
+            ensure!(
+                fresh_store_directory(&self.store_path)?,
+                "initialization requires a fresh store directory"
+            );
+            return Ok(()); // Only the SDK, during explicit initialization, creates it.
+        }
+        ensure!(
+            self.mode == StartupMode::Initialize || server.is_some(),
+            "server device has no registered keys"
         );
-        let init_http = reqwest::Client::builder()
-            .default_headers(headers)
-            .timeout(Duration::from_secs(30))
-            .build()?;
-        builder = builder.http_client(init_http);
+        // restore_session creates an account if missing, so inspect it first.
+        let store = SqliteCryptoStore::open_with_config(&self.store_config).await?;
+        let account = store
+            .load_account()
+            .await?
+            .context("saved crypto account is missing; refusing to generate replacement keys")?;
+        ensure!(
+            account.user_id() == session.meta.user_id
+                && account.device_id() == session.meta.device_id,
+            "crypto account belongs to a different user or device"
+        );
+        if let Some(server) = server {
+            check_keys(&account.identity_keys(), server)?;
+        }
+        Ok(())
     }
-    let client = builder.build().await?;
-    client.restore_session(session.clone()).await?;
-    if mode == StartupMode::Initialize && server.is_none() {
-        // Initial key upload only; application handlers are not registered yet.
-        tokio::time::timeout(
-            Duration::from_secs(60),
-            client.sync_once(SyncSettings::default().timeout(Duration::ZERO)),
-        )
-        .await
-        .context("crypto initialization timed out; preserve this store before retrying")??;
-        server = query_keys(http, homeserver, &session).await?;
+
+    async fn open_guarded(
+        self,
+        http: &reqwest::Client,
+        homeserver: &str,
+        session: MatrixSession,
+    ) -> Result<Client> {
+        ensure!(
+            self.mode == StartupMode::Initialize || existing_crypto_database(&self.store_path)?,
+            "crypto database is missing; restore the original store"
+        );
+        let whoami = http
+            .get(format!("{homeserver}/_matrix/client/v3/account/whoami"))
+            .bearer_auth(&session.tokens.access_token)
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<WhoAmI>()
+            .await?;
+        check_session(&whoami, &session)?;
+        let mut server = query_keys(http, homeserver, &session).await?;
+        self.check_store(&session, server.as_ref()).await?;
+
+        let mode = self.mode;
+        // Let the SDK configure all stores and their locks, using the inspected path.
+        let client = Client::builder()
+            .homeserver_url(homeserver)
+            .sqlite_store_with_config_and_cache_path(self.store_config, None::<&Path>)
+            .http_client(self.sdk_http)
+            .with_decryption_settings(DecryptionSettings {
+                sender_device_trust_requirement: TrustRequirement::CrossSigned,
+            })
+            .with_room_key_recipient_strategy(CollectStrategy::IdentityBasedStrategy)
+            .build()
+            .await?;
+        client.restore_session(session.clone()).await?;
+        if mode == StartupMode::Initialize && server.is_none() {
+            // Initial key upload only; application handlers are not registered yet.
+            tokio::time::timeout(
+                Duration::from_secs(60),
+                client.sync_once(SyncSettings::default().timeout(Duration::ZERO)),
+            )
+            .await
+            .context("crypto initialization timed out; preserve this store before retrying")??;
+            server = query_keys(http, homeserver, &session).await?;
+        }
+        let keys = server.context("server device keys are missing after initialization")?;
+        // Check the actual SDK account against the snapshot, without another query.
+        let encryption = client.encryption();
+        ensure!(
+            encryption.ed25519_key().await == Some(keys.ed25519.to_base64())
+                && encryption.curve25519_key().await == Some(keys.curve25519),
+            "restored identity keys do not match the server; preserve the original store"
+        );
+        Ok(client)
     }
-    let keys = server.context("server device keys are missing after initialization")?;
-    // Check the actual SDK account against the snapshot, without another query.
-    let encryption = client.encryption();
-    ensure!(
-        encryption.ed25519_key().await == Some(keys.ed25519.to_base64())
-            && encryption.curve25519_key().await == Some(keys.curve25519),
-        "restored identity keys do not match the server; preserve the original store"
-    );
-    Ok(client)
-}
 
-pub(crate) async fn restore(
-    http: &reqwest::Client,
-    homeserver: &str,
-    path: &Path,
-    session: MatrixSession,
-) -> Result<Client> {
-    open_guarded(http, homeserver, path, session, StartupMode::Restore).await
-}
+    pub(crate) async fn restore(
+        self,
+        http: &reqwest::Client,
+        homeserver: &str,
+        session: MatrixSession,
+    ) -> Result<Client> {
+        ensure!(
+            self.mode == StartupMode::Restore,
+            "PreparedSession was not prepared for Restore"
+        );
+        self.open_guarded(http, homeserver, session).await
+    }
 
-pub(crate) async fn initialize(
-    http: &reqwest::Client,
-    homeserver: &str,
-    path: &Path,
-    session: MatrixSession,
-    read_password: impl FnOnce() -> Result<String>,
-) -> Result<()> {
-    let client = open_guarded(http, homeserver, path, session, StartupMode::Initialize).await?;
-    bootstrap_cross_signing(&client, read_password).await
+    pub(crate) async fn initialize(
+        self,
+        http: &reqwest::Client,
+        homeserver: &str,
+        session: MatrixSession,
+        read_password: impl FnOnce() -> Result<String>,
+    ) -> Result<()> {
+        ensure!(
+            self.mode == StartupMode::Initialize,
+            "PreparedSession was not prepared for Initialize"
+        );
+        let client = self.open_guarded(http, homeserver, session).await?;
+        bootstrap_cross_signing(&client, read_password).await
+    }
 }
 
 async fn bootstrap_cross_signing(
