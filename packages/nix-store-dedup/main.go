@@ -125,12 +125,14 @@ type dedupeResult struct {
 type ops struct {
 	readExtents func(fd int, size uint64) ([]fiemapExtent, bool, error)
 	dedupeFile  func(srcFD, dstFD int, size int64) (dedupeResult, error)
+	confine     func(dirFDs []int) error
 }
 
 func defaultOps() ops {
 	return ops{
 		readExtents: readExtents,
 		dedupeFile:  dedupeFileRange,
+		confine:     confineLandlockFDs,
 	}
 }
 
@@ -184,6 +186,20 @@ func run(cfg config, op ops, logOut io.Writer) (stats, error) {
 		return stats{}, err
 	}
 	defer closeStoreRoots(roots)
+
+	if len(roots) < 2 {
+		return stats{stores: len(roots)}, nil
+	}
+
+	if op.confine != nil {
+		fds := make([]int, len(roots))
+		for i, r := range roots {
+			fds[i] = r.fd
+		}
+		if err := op.confine(fds); err != nil {
+			return stats{}, fmt.Errorf("confine: %w", err)
+		}
+	}
 
 	d := &deduper{
 		cfg:    cfg,

@@ -1,10 +1,7 @@
 { ... }:
 
 {
-  security = {
-    apparmor.enable = true;
-    protectKernelImage = true;
-  };
+  security.protectKernelImage = true;
 
   boot = {
     kernelParams = [

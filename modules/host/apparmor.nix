@@ -1,0 +1,157 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+
+let
+  inet6Rules = lib.optionalString config.networking.enableIPv6 ''
+    network inet6 dgram,
+    network inet6 stream,
+  '';
+
+  mkProfile =
+    name:
+    {
+      binary,
+      rules,
+      # Start in complain mode so any missing runtime paths are logged as
+      # apparmor="ALLOWED" in /var/log/audit/audit.log before switching to enforce.
+      state ? "complain",
+    }:
+    {
+      inherit state;
+      profile = ''
+        abi <abi/5.0>,
+        include <tunables/global>
+
+        profile ${name} ${binary} {
+          include <abstractions/base>
+
+          /nix/store/** mr,
+
+          # Explicit audit deny stays enforced and emits DENIED alerts even
+          # while a profile runs in complain mode.
+          audit deny /etc/nixos-secrets/{,**} mrwklx,
+          audit deny /var/lib/sops-nix/{,**} mrwklx,
+
+        ${rules}
+        }
+      '';
+    };
+in
+{
+  security.apparmor = {
+    enable = true;
+
+    policies = lib.mapAttrs mkProfile {
+      # lxcfs mounts /var/lib/lxcfs in the host mount namespace, so systemd cannot
+      # isolate its filesystem view. Confine its paths and mount targets here.
+      # NixOS's virtualisation.lxc.lxcfs module has no package option and uses pkgs.lxcfs.
+      lxcfs = {
+        binary = "${pkgs.lxcfs}/bin/lxcfs";
+        rules = ''
+          capability dac_override,
+          capability dac_read_search,
+          capability setgid,
+          capability setuid,
+          capability sys_admin,
+          capability sys_chroot,
+          capability sys_ptrace,
+
+          network unix dgram,
+          network unix stream,
+
+          signal (receive) set=(hup, int, term, usr1) peer=unconfined,
+
+          mount options=(rw, nosuid, nodev) fstype=fuse.lxcfs -> /var/lib/lxcfs/,
+          mount options=(rw, rslave) -> /,
+          mount options=(rw, rbind) -> /run/lxcfs/**,
+          mount fstype=tmpfs -> /run/lxcfs/**,
+          mount fstype=cgroup2 -> /run/lxcfs/**,
+          umount /var/lib/lxcfs/,
+          umount /run/lxcfs/**,
+          pivot_root oldroot=/run/lxcfs/** /run/lxcfs/**,
+
+          ${pkgs.fuse3}/bin/fusermount3 ix,
+
+          /dev/fuse rw,
+          /etc/fuse.conf r,
+          /etc/mtab r,
+          /run/lxcfs/ rw,
+          /run/lxcfs/** rw,
+          /sys/devices/system/cpu/** r,
+          /sys/devices/system/node/** r,
+          /sys/fs/cgroup/** r,
+          /var/lib/lxcfs/ rw,
+          /var/lib/lxcfs/** rw,
+          @{PROC}/** r,
+        '';
+      };
+
+      # Unbound parses untrusted DNS responses directly on the host.
+      unbound = {
+        binary = "${config.services.unbound.package}/bin/unbound";
+        rules = ''
+          include <abstractions/nameservice>
+          include <abstractions/openssl>
+
+          capability net_bind_service,
+
+          network inet dgram,
+          network inet stream,
+          ${inet6Rules}
+          network netlink raw,
+          network unix dgram,
+          network unix stream,
+
+          signal (receive) set=(hup, int, quit, term) peer=unconfined,
+
+          /etc/unbound/ r,
+          /etc/unbound/** r,
+          /run/systemd/notify w,
+          /run/unbound/ rw,
+          /run/unbound/** rwk,
+          /var/lib/unbound/ rw,
+          /var/lib/unbound/** rwk,
+          @{PROC}/sys/kernel/random/boot_id r,
+          @{PROC}/sys/net/core/rmem_max r,
+          @{PROC}/sys/net/core/wmem_max r,
+          owner @{PROC}/@{pid}/** r,
+        '';
+      };
+
+      # chronyd parses untrusted NTP/NTS traffic directly on the host.
+      chronyd = {
+        binary = "${config.services.chrony.package}/bin/chronyd";
+        rules = ''
+          include <abstractions/nameservice>
+          include <abstractions/ssl_certs>
+
+          capability chown,
+          capability dac_override,
+          capability setgid,
+          capability setuid,
+          capability sys_resource,
+          capability sys_time,
+
+          network inet dgram,
+          network inet stream,
+          ${inet6Rules}
+          network unix dgram,
+          network unix stream,
+
+          signal (receive) set=(hup, int, term) peer=unconfined,
+
+          /run/chrony/ rw,
+          /run/chrony/** rwk,
+          /run/systemd/notify w,
+          /var/lib/chrony/ rw,
+          /var/lib/chrony/** rwk,
+          owner @{PROC}/@{pid}/** r,
+        '';
+      };
+    };
+  };
+}

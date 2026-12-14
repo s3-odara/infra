@@ -13,6 +13,7 @@ in
 {
   imports = [
     ../common.nix
+    ./apparmor.nix
     ./audit.nix
     ./ct-monitor.nix
     ./disko.nix
@@ -139,9 +140,18 @@ in
 
   # lxcfs mounts /var/lib/lxcfs in the host mount namespace for Incus guests,
   # so only apply restrictions that do not create a private mount namespace.
+  # Keep chroot/mount/pivot_root/umount2 for FUSE/cgroupfs setup and @setuid
+  # for fusermount3.
   systemd.services.lxcfs.serviceConfig = systemdHardening.process // {
     PrivateNetwork = true;
     RestrictAddressFamilies = [ "AF_UNIX" ];
+    SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [
+      "@setuid"
+      "chroot"
+      "mount"
+      "pivot_root"
+      "umount2"
+    ];
   };
 
   services.chrony = {
