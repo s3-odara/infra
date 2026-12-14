@@ -1,5 +1,5 @@
 use super::*;
-use crate::tests::TestDir;
+use bot_ipc::test_support::TestDir;
 use matrix_sdk::{SessionMeta, SessionTokens, ruma::owned_user_id};
 use matrix_sdk_crypto::{olm::Account, store::types::PendingChanges};
 use std::{
@@ -263,10 +263,12 @@ fn test_http() -> reqwest::Client {
 
 async fn open(server: &Server, path: &Path, mode: StartupMode) -> Result<Client> {
     let http = test_http();
-    let prepared = PreparedSession::prepare(mode, path.to_path_buf()).unwrap();
+    let prepared = PreparedSession::prepare(mode.clone(), path.to_path_buf()).unwrap();
     tokio::time::timeout(Duration::from_secs(15), async {
         match mode {
-            StartupMode::Restore => prepared.restore(&http, &server.url, session()).await,
+            StartupMode::Restore | StartupMode::JoinControlRoom(_) => {
+                prepared.restore(&http, &server.url, session()).await
+            }
             StartupMode::Initialize => prepared.open_guarded(&http, &server.url, session()).await,
         }
     })
@@ -280,7 +282,8 @@ async fn initialize_with_password(
     read_password: impl FnOnce() -> Result<String>,
 ) -> Result<()> {
     let http = test_http();
-    let prepared = PreparedSession::prepare(StartupMode::Initialize, path.to_path_buf()).unwrap();
+    let prepared =
+        PreparedSession::prepare(StartupMode::Initialize, path.to_path_buf()).unwrap();
     tokio::time::timeout(
         Duration::from_secs(15),
         prepared.initialize(&http, &server.url, session(), read_password),
@@ -311,7 +314,7 @@ fn only_the_explicit_flag_selects_initialization() {
 async fn unusable_stores_are_rejected_without_generating_or_replacing_keys() {
     for case in ["absent", "no-account", "wrong-user", "wrong-device"] {
         for mode in [StartupMode::Restore, StartupMode::Initialize] {
-            let dir = TestDir::new();
+            let dir = TestDir::new("matrix-bot-session-test");
             let path = dir.join("store");
             let mut meta = session().meta;
             let before = match case {
@@ -335,14 +338,14 @@ async fn unusable_stores_are_rejected_without_generating_or_replacing_keys() {
                     .identity_keys()
             });
             let server = Server::new(Some(remote));
-            reject(&server, &path, mode).await;
+            reject(&server, &path, mode.clone()).await;
         }
     }
 }
 
 #[tokio::test]
 async fn credential_or_public_key_mismatches_reject_startup_and_preserve_identity() {
-    let dir = TestDir::new();
+    let dir = TestDir::new("matrix-bot-session-test");
     let keys = seed(&dir, session().meta).await;
     let other =
         Account::with_device_id(&session().meta.user_id, &session().meta.device_id).identity_keys();
@@ -377,14 +380,14 @@ async fn credential_or_public_key_mismatches_reject_startup_and_preserve_identit
                 whoami: whoami.clone(),
                 keys: response.clone(),
             };
-            reject(&server, &dir, mode).await;
+            reject(&server, &dir, mode.clone()).await;
         }
     }
 }
 
 #[tokio::test]
 async fn initialization_does_not_reset_existing_or_ambiguous_state() {
-    let dir = TestDir::new();
+    let dir = TestDir::new("matrix-bot-session-test");
     let server = Server::new(None);
     let empty_account = dir.join("empty-account");
     SqliteCryptoStore::open(&empty_account, None).await.unwrap();
@@ -408,7 +411,7 @@ async fn initialization_does_not_reset_existing_or_ambiguous_state() {
 #[tokio::test]
 async fn normal_start_initialization_and_upload_resume_keep_identity_across_restarts() {
     for (existing, registered) in [(true, true), (false, false), (true, false)] {
-        let dir = TestDir::new();
+        let dir = TestDir::new("matrix-bot-session-test");
         let path = dir.join("store");
         let original = if existing {
             Some(seed(&path, session().meta).await)
@@ -460,7 +463,7 @@ async fn normal_start_initialization_and_upload_resume_keep_identity_across_rest
 
 #[tokio::test]
 async fn initialize_bootstraps_cross_signing_recovers_from_uiaa_failure_and_is_idempotent() {
-    let dir = TestDir::new();
+    let dir = TestDir::new("matrix-bot-session-test");
     let path = dir.join("store");
     let server = Server::new(None);
 
@@ -494,7 +497,7 @@ async fn initialize_bootstraps_cross_signing_recovers_from_uiaa_failure_and_is_i
 
 #[tokio::test]
 async fn initialize_replaces_unverified_server_cross_signing_keys() {
-    let dir = TestDir::new();
+    let dir = TestDir::new("matrix-bot-session-test");
     let owner_server = Server::new(None);
     initialize_with_password(&owner_server, &dir.join("owner"), || {
         Ok("FIXTURE_PASS".to_owned())
