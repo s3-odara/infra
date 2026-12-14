@@ -33,13 +33,15 @@ in
   };
 
   # Hosts and guests set max-jobs = 0 (substituter fetches only, no local builds),
-  # so nix-daemon does not need build namespaces or host write access outside /nix.
+  # so nix-daemon only needs a private mount namespace (CAP_SYS_ADMIN + mount)
+  # to remount the host's read-only /nix/store writable inside workers.
   systemd.services.nix-daemon.serviceConfig = systemdHardening // {
     CapabilityBoundingSet = [
       "CAP_CHOWN"
       "CAP_DAC_OVERRIDE"
       "CAP_DAC_READ_SEARCH"
       "CAP_FOWNER"
+      "CAP_SYS_ADMIN"
       "CAP_SYS_PTRACE"
     ];
     # Follow GC root symlinks under /root and /home (e.g. flake-registry.json).
@@ -48,7 +50,11 @@ in
     ProtectProc = "default";
     ReadWritePaths = [ "/nix" ];
     RestrictAddressFamilies = systemdHardening.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
-    SystemCallFilter = systemdHardening.SystemCallFilter ++ [ "@chown" ];
+    RestrictNamespaces = [ "mnt" ];
+    SystemCallFilter = systemdHardening.SystemCallFilter ++ [
+      "@chown"
+      "mount"
+    ];
     # Keep newly created store paths and daemon state readable by non-root clients.
     UMask = "0022";
   };
