@@ -76,6 +76,13 @@
 - **対応**: `system.build.installBootLoader` で `/sbin/init` symlink を更新する。
 - **撤去条件**: NixOS が Incus ゲストの init symlink を標準で更新するようになったとき。
 
+### ベースイメージ由来の既存 Nix channel state を `tmpfiles` で削除する
+
+- **箇所**: `modules/common.nix`
+- **理由**: `nix.channel.enable = false` だけでは既存の `/root/.nix-channels` や channel profile が残り、`switch` 時の警告や古い store の GC 阻害を起こす。
+- **対応**: `systemd.tmpfiles.rules` で既存の channel state を削除する。
+- **撤去条件**: 全ホスト・ゲストから既存 state が消え、新規ベースイメージにも含まれなくなったとき。
+
 ### eturnal wrapper を `postFixup` で作る
 
 - **箇所**: `packages/eturnal/package.nix`
