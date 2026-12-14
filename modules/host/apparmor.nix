@@ -16,9 +16,7 @@ let
     {
       binary,
       rules,
-      # Start in complain mode so any missing runtime paths are logged as
-      # apparmor="ALLOWED" in /var/log/audit/audit.log before switching to enforce.
-      state ? "complain",
+      state ? "enforce",
     }:
     {
       inherit state;
@@ -32,7 +30,7 @@ let
           /nix/store/** mr,
 
           # Explicit audit deny stays enforced and emits DENIED alerts even
-          # while a profile runs in complain mode.
+          # if a profile is switched to complain mode or a broader rule is added.
           audit deny /etc/nixos-secrets/{,**} mrwklx,
           audit deny /var/lib/sops-nix/{,**} mrwklx,
 
@@ -67,24 +65,34 @@ in
 
           mount options=(rw, nosuid, nodev) fstype=fuse.lxcfs -> /var/lib/lxcfs/,
           mount options=(rw, rslave) -> /,
+          mount options=(rw, rprivate) -> /,
+          mount options=(rw, bind) / -> /run/lxcfs/root/,
+          mount options=(rw, bind) /run/ -> /run/lxcfs/root/run/,
+          mount options=(rw, move) /run/lxcfs/controllers/ -> /run/lxcfs/root/run/lxcfs/controllers/,
           mount options=(rw, rbind) -> /run/lxcfs/**,
           mount fstype=tmpfs -> /run/lxcfs/**,
           mount fstype=cgroup2 -> /run/lxcfs/**,
+          umount /,
           umount /var/lib/lxcfs/,
           umount /run/lxcfs/**,
           pivot_root oldroot=/run/lxcfs/** /run/lxcfs/**,
 
           ${pkgs.fuse3}/bin/fusermount3 ix,
           ${pkgs.util-linuxMinimal.mount}/bin/mount ix,
+          ${pkgs.util-linuxMinimal.mount}/bin/umount ix,
 
+          / r,
           /dev/fuse rw,
           /etc/fuse.conf r,
           /etc/mtab r,
+          /run/lxcfs.pid rwk,
           /run/lxcfs/ rw,
           /run/lxcfs/** rw,
+          /run/mount/utab* rwk,
           /sys/devices/system/cpu/** r,
           /sys/devices/system/node/** r,
           /sys/fs/cgroup/** r,
+          /system.slice/** r,
           /var/lib/lxcfs/ rw,
           /var/lib/lxcfs/** rw,
           @{PROC}/** r,
