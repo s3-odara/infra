@@ -446,6 +446,17 @@ func TestLandlockAuditRecords(t *testing.T) {
 				"LANDLOCK_DENIED blockers=fs.read_file comm=my bot exe=/bin/my bot": 1,
 			},
 		},
+		{
+			name: "UNKNOWN[1423]/UNKNOWN[1424] records resolve even when DOMAIN follows first ACCESS",
+			lines: []string{
+				`type=UNKNOWN[1423] msg=audit(1500.100:421): domain=1dfc6604d blockers=fs.read_file path="/proc/611/cgroup"`,
+				`type=UNKNOWN[1424] msg=audit(1500.100:421): domain=1dfc6604d status=allocated mode=enforcing pid=4564 exe="/bin/matrix-bot" comm="matrix-bot"`,
+				`type=UNKNOWN[1423] msg=audit(1500.200:422): domain=1dfc6604d blockers=fs.read_file path="/sys/devices/system/cpu/online"`,
+			},
+			want: map[string]int{
+				"LANDLOCK_DENIED blockers=fs.read_file comm=matrix-bot exe=/bin/matrix-bot": 2,
+			},
+		},
 	}
 
 	for _, tc := range cases {

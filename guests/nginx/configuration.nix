@@ -183,44 +183,17 @@ in
       "acme-${matrixHost}.service"
       "nginx.service"
     ];
-    serviceConfig = {
+    serviceConfig = systemdHardening // {
       RuntimeDirectory = "caddy";
       RuntimeDirectoryMode = "0700";
       LogsDirectoryMode = "0750";
       UMask = "0027";
       CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
       AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
-      ProtectSystem = "strict";
-      ProtectProc = "invisible";
-      PrivateTmp = true;
-      PrivateIPC = true;
-      PrivateMounts = true;
-      ProtectClock = true;
-      ProtectControlGroups = true;
-      ProtectHostname = true;
-      ProtectKernelLogs = true;
-      ProtectKernelModules = true;
-      ProtectKernelTunables = true;
-      LockPersonality = true;
-      MemoryDenyWriteExecute = true;
-      RestrictNamespaces = true;
-      RestrictRealtime = true;
-      RestrictSUIDSGID = true;
-      # The admin API uses a Unix socket; HTTP listeners and proxies need IP sockets.
-      RestrictAddressFamilies = [
-        "AF_UNIX"
-        "AF_INET"
-        "AF_INET6"
-      ];
-      SystemCallArchitectures = "native";
-      SystemCallErrorNumber = "EPERM";
-      SystemCallFilter = [
-        "@system-service"
-        # Keep @chown: Caddy's file logger can preserve ownership on rotation.
-        "~@aio @debug @ipc @keyring @mount @setuid capset name_to_handle_at userfaultfd"
-      ];
+      # Keep @chown: Caddy's file logger can preserve ownership on rotation.
+      SystemCallFilter = systemdHardening.SystemCallFilter ++ [ "@chown" ];
       # Leave the ACME certificate readable.
-      InaccessiblePaths = [
+      InaccessiblePaths = systemdHardening.InaccessiblePaths ++ [
         "-/run/secrets"
         "-/run/secrets.d"
         "-/run/nginx"

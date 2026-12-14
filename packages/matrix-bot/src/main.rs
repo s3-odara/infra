@@ -310,22 +310,36 @@ fn main() -> Result<()> {
     std::fs::create_dir_all(&cfg.state_dir)
         .with_context(|| format!("ensure state directory {}", cfg.state_dir.display()))?;
 
+    // Probe CPU parallelism, load system TLS roots, and prepare SDK store/HTTP
+    // resources before Landlock so Tokio, rustls, and num_cpus do not trigger
+    // denied probes on /proc or /etc/pki.
+    let worker_threads = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1);
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()?;
+    let prepared =
+        session::PreparedSession::prepare(startup_mode, cfg.state_dir.join("matrix-sdk"))?;
+
     // Apply Landlock before starting the multi-threaded Tokio runtime so every
     // worker thread inherits the confinement domain.
     landlock::confine(&cfg.state_dir, &connect_ports, bind_port)?;
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(worker_threads)
         .enable_all()
         .build()
         .context("build Tokio runtime")?;
 
-    runtime.block_on(run(cfg))
+    runtime.block_on(run(cfg, http, prepared))
 }
 
-async fn run(cfg: RuntimeConfig) -> Result<()> {
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .build()?;
+async fn run(
+    cfg: RuntimeConfig,
+    http: reqwest::Client,
+    prepared: session::PreparedSession,
+) -> Result<()> {
     let matrix_session = MatrixSession {
         meta: SessionMeta {
             user_id: cfg.user_id,
@@ -336,17 +350,18 @@ async fn run(cfg: RuntimeConfig) -> Result<()> {
             refresh_token: None,
         },
     };
-    let store_path = cfg.state_dir.join("matrix-sdk");
     let (client, lk_cfg) = match cfg.mode {
         RunMode::Initialize => {
-            session::initialize(&http, HOMESERVER, &store_path, matrix_session, read_password)
+            prepared
+                .initialize(&http, HOMESERVER, matrix_session, read_password)
                 .await
                 .context("Matrix session initialization failed")?;
             eprintln!("bot event=crypto_store_initialized");
             return Ok(());
         }
         RunMode::Restore(lk_cfg) => {
-            let client = session::restore(&http, HOMESERVER, &store_path, matrix_session)
+            let client = prepared
+                .restore(&http, HOMESERVER, matrix_session)
                 .await
                 .context("Matrix session safety check failed")?;
             (client, lk_cfg)
