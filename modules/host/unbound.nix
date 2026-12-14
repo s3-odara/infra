@@ -1,4 +1,4 @@
-{ lib, ... }:
+{ config, lib, ... }:
 
 let
   blockedAddressRanges = [
@@ -50,6 +50,7 @@ in
       # validator and explicitly suppress DO on upstream requests so DNSSEC
       # records cannot enlarge responses even if a future client requests them.
       module-config = "iterator";
+      do-ip6 = config.networking.enableIPv6;
       disable-edns-do = true;
       tcp-upstream = true;
       outgoing-num-tcp = 64;
