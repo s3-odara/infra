@@ -19,7 +19,7 @@ let
     PrivateDevices = true;
     PrivateIPC = true;
     PrivateTmp = true;
-    ProtectControlGroups = true;
+    ProtectControlGroups = "private";
     ProtectHome = true;
     ProtectKernelLogs = true;
     ProtectKernelModules = true;

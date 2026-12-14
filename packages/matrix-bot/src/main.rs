@@ -311,8 +311,8 @@ fn main() -> Result<()> {
         .with_context(|| format!("ensure state directory {}", cfg.state_dir.display()))?;
 
     // Probe CPU parallelism, load system TLS roots, and prepare SDK store/HTTP
-    // resources before Landlock so Tokio, rustls, and num_cpus do not trigger
-    // denied probes on /proc or /etc/pki.
+    // resources before Landlock so Tokio, rustls, and num_cpus (/proc/cpuinfo)
+    // do not trigger denied probes.
     let worker_threads = std::thread::available_parallelism()
         .map(usize::from)
         .unwrap_or(1);

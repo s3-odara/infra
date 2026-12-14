@@ -74,11 +74,23 @@ pub(crate) fn confine(
     // tzdata/locales live under /nix/store (TLS roots are loaded before confine).
     ruleset = add_optional_path_rule(ruleset, Path::new("/nix/store"), ro_noexec)?;
 
-    // SQLite's unixRandomness opens /dev/urandom, and glibc's __get_nprocs()
-    // reads /sys/devices/system/cpu/online when worker threads expand malloc arenas.
-    for ro_file in ["/dev/urandom", "/sys/devices/system/cpu/online"] {
+    // SQLite's unixRandomness opens /dev/urandom, glibc's __get_nprocs() reads
+    // /sys/devices/system/cpu/online, and deadpool's available_parallelism()
+    // reads /proc/self/{cgroup,mountinfo} and cgroup CPU quota files.
+    for ro_file in [
+        "/dev/urandom",
+        "/sys/devices/system/cpu/online",
+        "/proc/self/cgroup",
+        "/proc/self/mountinfo",
+    ] {
         ruleset = add_optional_path_rule(ruleset, Path::new(ro_file), AccessFs::ReadFile.into())?;
     }
+    // File reads only (no ReadDir); ProtectControlGroups="private" isolates this subtree.
+    ruleset = add_optional_path_rule(
+        ruleset,
+        Path::new("/sys/fs/cgroup"),
+        AccessFs::ReadFile.into(),
+    )?;
 
     for &port in connect_tcp_ports {
         ruleset = ruleset
@@ -171,6 +183,25 @@ mod tests {
                 let online = std::fs::read_to_string("/sys/devices/system/cpu/online")
                     .expect("read of /sys/devices/system/cpu/online should succeed");
                 assert!(!online.trim().is_empty());
+            }
+
+            let cgroup = std::fs::read_to_string("/proc/self/cgroup")
+                .expect("read of /proc/self/cgroup should succeed");
+            assert!(!cgroup.is_empty());
+
+            let mountinfo = std::fs::read_to_string("/proc/self/mountinfo")
+                .expect("read of /proc/self/mountinfo should succeed");
+            assert!(!mountinfo.is_empty());
+
+            if Path::new("/sys/fs/cgroup/cgroup.controllers").exists() {
+                std::fs::read_to_string("/sys/fs/cgroup/cgroup.controllers")
+                    .expect("read of file under /sys/fs/cgroup should succeed");
+            }
+
+            if Path::new("/sys/fs/cgroup").is_dir() {
+                let err = std::fs::read_dir("/sys/fs/cgroup")
+                    .expect_err("listing /sys/fs/cgroup must remain denied");
+                assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
             }
             return;
         }
