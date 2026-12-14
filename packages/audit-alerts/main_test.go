@@ -363,6 +363,98 @@ func TestAVCAndWindowBounds(t *testing.T) {
 	}
 }
 
+func TestLandlockAuditRecords(t *testing.T) {
+	cases := []struct {
+		name  string
+		lines []string
+		want  map[string]int
+	}{
+		{
+			name: "LANDLOCK_ACCESS inside window alerts with domain fallback when unresolved",
+			lines: []string{
+				`type=LANDLOCK_ACCESS msg=audit(1500.100:406): domain=1a2b3c4d blockers=fs.read_file path="/etc/shadow" dev="sda2" ino=12345`,
+			},
+			want: map[string]int{"LANDLOCK_DENIED blockers=fs.read_file domain=1a2b3c4d": 1},
+		},
+		{
+			name: "LANDLOCK_ACCESS outside window (before cutoff or at until) does not alert",
+			lines: []string{
+				`type=LANDLOCK_ACCESS msg=audit(980.100:407): domain=1a2b3c4d blockers=net.connect_tcp`,
+				`type=LANDLOCK_ACCESS msg=audit(2000.000:408): domain=1a2b3c4d blockers=net.connect_tcp`,
+			},
+		},
+		{
+			name: "LANDLOCK_ACCESS with missing blockers and domain falls back to question marks",
+			lines: []string{
+				`type=LANDLOCK_ACCESS msg=audit(1500.100:409): path="/etc/shadow"`,
+			},
+			want: map[string]int{"LANDLOCK_DENIED blockers=? domain=?": 1},
+		},
+		{
+			name: "LANDLOCK_DOMAIN allocated before cutoff-lookback still resolves subject",
+			lines: []string{
+				`type=LANDLOCK_DOMAIN msg=audit(100.100:410): domain=aaaa1111 status=allocated mode=enforcing pid=100 uid=0 exe="/nix/store/00000000000000000000000000000000-matrix-bot-0.1.0/bin/matrix-bot" comm="matrix-bot"`,
+				`type=LANDLOCK_ACCESS msg=audit(1200.100:412): domain=aaaa1111 blockers=net.connect_tcp daddr=1.2.3.4 dest=443`,
+			},
+			want: map[string]int{
+				"LANDLOCK_DENIED blockers=net.connect_tcp comm=matrix-bot exe=/nix/store/00000000000000000000000000000000-matrix-bot-0.1.0/bin/matrix-bot": 1,
+			},
+		},
+		{
+			name: "LANDLOCK_DOMAIN with status=deallocated does not overwrite allocated mapping",
+			lines: []string{
+				`type=LANDLOCK_DOMAIN msg=audit(100.100:410): domain=aaaa1111 status=allocated exe="/bin/bot" comm="bot"`,
+				`type=LANDLOCK_DOMAIN msg=audit(1100.100:411): domain=aaaa1111 status=deallocated exe="/ignored" comm="ignored"`,
+				`type=LANDLOCK_ACCESS msg=audit(1200.100:412): domain=aaaa1111 blockers=net.connect_tcp`,
+			},
+			want: map[string]int{
+				"LANDLOCK_DENIED blockers=net.connect_tcp comm=bot exe=/bin/bot": 1,
+			},
+		},
+		{
+			name: "LANDLOCK_DOMAIN across restart aggregates distinct domain IDs under the same subject",
+			lines: []string{
+				`type=LANDLOCK_DOMAIN msg=audit(100.100:410): domain=aaaa1111 status=allocated exe="/bin/bot" comm="bot"`,
+				`type=LANDLOCK_ACCESS msg=audit(1200.100:412): domain=aaaa1111 blockers=net.connect_tcp`,
+				`type=LANDLOCK_DOMAIN msg=audit(1500.100:413): domain=bbbb2222 status=allocated exe="/bin/bot" comm="bot"`,
+				`type=LANDLOCK_ACCESS msg=audit(1500.100:414): domain=bbbb2222 blockers=net.connect_tcp`,
+			},
+			want: map[string]int{
+				"LANDLOCK_DENIED blockers=net.connect_tcp comm=bot exe=/bin/bot": 2,
+			},
+		},
+		{
+			name: "LANDLOCK_DOMAIN at or after until is ignored",
+			lines: []string{
+				`type=LANDLOCK_DOMAIN msg=audit(2000.000:415): domain=cccc3333 status=allocated exe="/bin/bot" comm="bot"`,
+				`type=LANDLOCK_ACCESS msg=audit(1500.100:416): domain=cccc3333 blockers=fs.read_file`,
+			},
+			want: map[string]int{
+				"LANDLOCK_DENIED blockers=fs.read_file domain=cccc3333": 1,
+			},
+		},
+		{
+			name: "LANDLOCK_DOMAIN decodes hex exe/comm and ignores entries with neither",
+			lines: []string{
+				`type=LANDLOCK_DOMAIN msg=audit(900.100:417): domain=dddd4444 status=allocated`,
+				`type=LANDLOCK_ACCESS msg=audit(1500.100:418): domain=dddd4444 blockers=fs.read_file`,
+				`type=LANDLOCK_DOMAIN msg=audit(900.100:419): domain=eeee5555 status=allocated exe=` + hex.EncodeToString([]byte("/bin/my bot")) + ` comm=` + hex.EncodeToString([]byte("my bot")),
+				`type=LANDLOCK_ACCESS msg=audit(1500.100:420): domain=eeee5555 blockers=fs.read_file`,
+			},
+			want: map[string]int{
+				"LANDLOCK_DENIED blockers=fs.read_file domain=dddd4444":             1,
+				"LANDLOCK_DENIED blockers=fs.read_file comm=my bot exe=/bin/my bot": 1,
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertAlerts(t, 1000, 2000, 60, tc.lines, tc.want)
+		})
+	}
+}
+
 func TestFormatCounts(t *testing.T) {
 	t.Run("sorts descending by count then ascending by entry and caps at 20", func(t *testing.T) {
 		counts := map[string]int{"tie-b": 1, "tie-a": 1}

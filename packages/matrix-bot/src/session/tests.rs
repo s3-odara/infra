@@ -1,39 +1,15 @@
 use super::*;
+use crate::tests::TestDir;
 use matrix_sdk::{SessionMeta, SessionTokens, ruma::owned_user_id};
 use matrix_sdk_crypto::{olm::Account, store::types::PendingChanges};
 use std::{
     io::{BufRead, BufReader, Read, Write},
-    path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
     thread::{self, JoinHandle},
 };
-
-struct Directory(PathBuf);
-impl Directory {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        loop {
-            let path = std::env::temp_dir().join(format!(
-                "matrix-bot-test-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            match fs::create_dir(&path) {
-                Ok(()) => return Self(path),
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
-                Err(error) => panic!("create test directory: {error}"),
-            }
-        }
-    }
-}
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn session() -> MatrixSession {
     MatrixSession {
@@ -335,8 +311,8 @@ fn only_the_explicit_flag_selects_initialization() {
 async fn unusable_stores_are_rejected_without_generating_or_replacing_keys() {
     for case in ["absent", "no-account", "wrong-user", "wrong-device"] {
         for mode in [StartupMode::Restore, StartupMode::Initialize] {
-            let dir = Directory::new();
-            let path = dir.0.join("store");
+            let dir = TestDir::new();
+            let path = dir.join("store");
             let mut meta = session().meta;
             let before = match case {
                 "absent" => None,
@@ -366,8 +342,8 @@ async fn unusable_stores_are_rejected_without_generating_or_replacing_keys() {
 
 #[tokio::test]
 async fn credential_or_public_key_mismatches_reject_startup_and_preserve_identity() {
-    let dir = Directory::new();
-    let keys = seed(&dir.0, session().meta).await;
+    let dir = TestDir::new();
+    let keys = seed(&dir, session().meta).await;
     let other =
         Account::with_device_id(&session().meta.user_id, &session().meta.device_id).identity_keys();
     let server = Server::new(Some(keys));
@@ -401,24 +377,24 @@ async fn credential_or_public_key_mismatches_reject_startup_and_preserve_identit
                 whoami: whoami.clone(),
                 keys: response.clone(),
             };
-            reject(&server, &dir.0, mode).await;
+            reject(&server, &dir, mode).await;
         }
     }
 }
 
 #[tokio::test]
 async fn initialization_does_not_reset_existing_or_ambiguous_state() {
-    let dir = Directory::new();
+    let dir = TestDir::new();
     let server = Server::new(None);
-    let empty_account = dir.0.join("empty-account");
+    let empty_account = dir.join("empty-account");
     SqliteCryptoStore::open(&empty_account, None).await.unwrap();
     reject(&server, &empty_account, StartupMode::Initialize).await;
-    let nonempty = dir.0.join("nonempty");
+    let nonempty = dir.join("nonempty");
     fs::create_dir(&nonempty).unwrap();
     fs::write(nonempty.join("keep"), "KEEP").unwrap();
     reject(&server, &nonempty, StartupMode::Initialize).await;
     assert_eq!(fs::read_to_string(nonempty.join("keep")).unwrap(), "KEEP");
-    let fresh = dir.0.join("fresh");
+    let fresh = dir.join("fresh");
     for response in [
         json!({}),
         json!({"device_keys": {}, "failures": {"example.com": {}}}),
@@ -432,8 +408,8 @@ async fn initialization_does_not_reset_existing_or_ambiguous_state() {
 #[tokio::test]
 async fn normal_start_initialization_and_upload_resume_keep_identity_across_restarts() {
     for (existing, registered) in [(true, true), (false, false), (true, false)] {
-        let dir = Directory::new();
-        let path = dir.0.join("store");
+        let dir = TestDir::new();
+        let path = dir.join("store");
         let original = if existing {
             Some(seed(&path, session().meta).await)
         } else {
@@ -484,8 +460,8 @@ async fn normal_start_initialization_and_upload_resume_keep_identity_across_rest
 
 #[tokio::test]
 async fn initialize_bootstraps_cross_signing_recovers_from_uiaa_failure_and_is_idempotent() {
-    let dir = Directory::new();
-    let path = dir.0.join("store");
+    let dir = TestDir::new();
+    let path = dir.join("store");
     let server = Server::new(None);
 
     // Missing password and wrong password must both fail without poisoning the local store.
@@ -518,16 +494,16 @@ async fn initialize_bootstraps_cross_signing_recovers_from_uiaa_failure_and_is_i
 
 #[tokio::test]
 async fn initialize_replaces_unverified_server_cross_signing_keys() {
-    let dir = Directory::new();
+    let dir = TestDir::new();
     let owner_server = Server::new(None);
-    initialize_with_password(&owner_server, &dir.0.join("owner"), || {
+    initialize_with_password(&owner_server, &dir.join("owner"), || {
         Ok("FIXTURE_PASS".to_owned())
     })
     .await
     .unwrap();
     let old_keys = owner_server.replies.lock().unwrap().keys.clone();
 
-    let path = dir.0.join("unsigned");
+    let path = dir.join("unsigned");
     let keys = seed(&path, session().meta).await;
     let server = Server::new(Some(keys));
     {

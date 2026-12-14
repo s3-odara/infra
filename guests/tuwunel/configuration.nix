@@ -370,11 +370,7 @@ in
       # IPAddressAllow/Deny require cgroup BPF, which the host kernel disables.
       # The UID-scoped nftables rules above provide the egress restriction.
       ProcSubset = "pid";
-      SystemCallFilter = [
-        "@system-service"
-        "~@privileged"
-        "~@resources"
-      ];
+      SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "~@resources" ];
     };
   };
 }

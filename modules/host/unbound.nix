@@ -1,6 +1,7 @@
 { config, lib, ... }:
 
 let
+  systemdHardening = (import ../systemd-hardening.nix).service;
   blockedAddressRanges = [
     "0.0.0.0/8"
     "10.0.0.0/8"
@@ -108,6 +109,7 @@ in
     AmbientCapabilities = lib.mkForce [ "CAP_NET_BIND_SERVICE" ];
     CapabilityBoundingSet = lib.mkForce [ "CAP_NET_BIND_SERVICE" ];
     PrivateIPC = true;
+    SystemCallFilter = lib.mkForce systemdHardening.SystemCallFilter;
     UMask = "0077";
   };
 }

@@ -38,6 +38,9 @@ let
     SystemCallFilter = [
       "@system-service"
       "~@privileged"
+      "~@aio"
+      "~@keyring"
+      "~@ipc"
     ];
     UMask = "0077";
   };

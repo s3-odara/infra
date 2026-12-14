@@ -21,7 +21,10 @@ updates:
           - "*"
 
   - package-ecosystem: gomod
-    directory: /packages/web-client-html
+    directories:
+      - /packages/audit-alerts
+      - /packages/nix-store-dedup
+      - /packages/web-client-html
     schedule:
       interval: weekly
     allow:

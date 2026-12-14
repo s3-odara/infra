@@ -8,6 +8,7 @@
 let
   certificates = import ../../modules/certificates.nix { inherit lib; };
   topology = import ../../modules/topology.nix;
+  systemdHardening = (import ../../modules/systemd-hardening.nix).service;
   odarahHost = "odarah.org";
   matrixHost = "matrix.odarah.org";
   cinnyHost = "cinny.matrix.odarah.org";
@@ -142,12 +143,19 @@ in
   systemd.services.nginx = {
     bindsTo = [ "nftables.service" ];
     after = [ "nftables.service" ];
-    serviceConfig.InaccessiblePaths = [
-      "-/var/lib/acme"
-      "-/run/secrets"
-      "-/run/caddy"
-      "-/var/log/caddy"
-    ];
+    serviceConfig = {
+      AmbientCapabilities = lib.mkForce [ "CAP_NET_BIND_SERVICE" ];
+      CapabilityBoundingSet = lib.mkForce [ "CAP_NET_BIND_SERVICE" ];
+      LimitNOFILE = 16384;
+      MemoryDenyWriteExecute = lib.mkForce true;
+      SystemCallFilter = lib.mkForce (systemdHardening.SystemCallFilter ++ [ "~@resources" ]);
+      InaccessiblePaths = [
+        "-/var/lib/acme"
+        "-/run/secrets"
+        "-/run/caddy"
+        "-/var/log/caddy"
+      ];
+    };
   };
 
   services.caddy = {
@@ -222,9 +230,6 @@ in
     # internal connections consume worker slots during scan bursts.
     eventsConfig = ''
       worker_connections 4096;
-    '';
-    appendConfig = ''
-      worker_rlimit_nofile 16384;
     '';
     # Forward ciphertext; only Caddy and the XMPP/TURN backends terminate TLS.
     # The intermediate listeners strip PROXY protocol for XMPP/TURN.
