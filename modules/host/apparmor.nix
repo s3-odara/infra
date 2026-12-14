@@ -196,7 +196,8 @@ in
         extraFlags = [ "mediate_deleted" ];
         state = "complain";
         rules = ''
-          ${inetRules [ "stream" ]}
+          # Guest journal uploads traverse the IPv4-only incusbr0 bridge.
+          network inet stream,
           network unix dgram,
           network unix stream,
 
