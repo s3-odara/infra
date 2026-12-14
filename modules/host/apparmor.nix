@@ -26,7 +26,7 @@ let
         abi <abi/5.0>,
         include <tunables/global>
 
-        profile ${name} ${binary} {
+        profile ${name} ${binary} flags=(attach_disconnected) {
           include <abstractions/base>
 
           /nix/store/** mr,
@@ -75,6 +75,7 @@ in
           pivot_root oldroot=/run/lxcfs/** /run/lxcfs/**,
 
           ${pkgs.fuse3}/bin/fusermount3 ix,
+          ${pkgs.util-linuxMinimal.mount}/bin/mount ix,
 
           /dev/fuse rw,
           /etc/fuse.conf r,
@@ -110,9 +111,12 @@ in
 
           /etc/unbound/ r,
           /etc/unbound/** r,
+          /run/systemd/journal/dev-log w,
           /run/systemd/notify w,
           /run/unbound/ rw,
           /run/unbound/** rwk,
+          /systemd/journal/dev-log w,
+          /systemd/notify w,
           /var/lib/unbound/ rw,
           /var/lib/unbound/** rwk,
           @{PROC}/sys/kernel/random/boot_id r,
@@ -146,7 +150,10 @@ in
 
           /run/chrony/ rw,
           /run/chrony/** rwk,
+          /run/systemd/journal/dev-log w,
           /run/systemd/notify w,
+          /systemd/journal/dev-log w,
+          /systemd/notify w,
           /var/lib/chrony/ rw,
           /var/lib/chrony/** rwk,
           owner @{PROC}/@{pid}/** r,
