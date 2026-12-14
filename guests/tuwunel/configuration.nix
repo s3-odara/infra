@@ -13,19 +13,55 @@ let
   backupDirectory = "/var/lib/tuwunel-backups";
   livekitUrl = "wss://rtc.matrix.odarah.org";
   livekitApiKey = "tuwunel";
+  tuwunelLocalPort = 8008;
+  tuwunelLocalAddr = "127.0.0.1:${toString tuwunelLocalPort}";
+  botHardening = systemdHardening.service // {
+    RestrictAddressFamilies = [ "AF_INET" ];
+    ProcSubset = "pid";
+    SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "~@resources" ];
+  };
+  tuwunelAdminService = {
+    requires = [ "tuwunel.service" ];
+    after = [ "tuwunel.service" ];
+    unitConfig.ConditionPathExists = config.sops.secrets.tuwunel_admin_access_token.path;
+    environment.TUWUNEL_ADMIN_API_ADDR = tuwunelLocalAddr;
+    serviceConfig = systemdHardening.base // {
+      User = "tuwunel-admin";
+      Group = "tuwunel-admin";
+      LoadCredential = [
+        "tuwunel-admin-token:${config.sops.secrets.tuwunel_admin_access_token.path}"
+      ];
+      RestrictAddressFamilies = [ "AF_INET" ];
+      ProcSubset = "pid";
+      SystemCallFilter = systemdHardening.base.SystemCallFilter ++ [ "~@resources" ];
+    };
+  };
 in
 {
   infra.guest.egressPolicy.users = {
+    meetd = {
+      services = [ "meetd" ];
+      mode = "custom";
+      extraRules = [
+        "ip daddr ${topology.guestAddress "rtc"} tcp dport 7880 counter accept"
+        "ip daddr ${topology.guestAddress "nginx"} tcp sport 8081 ct direction reply counter accept"
+      ];
+    };
     matrix-bot = {
+      services = [ "matrix-bot" ];
+      mode = "custom";
+      extraRules = [
+        "ip daddr 127.0.0.1 tcp dport ${toString tuwunelLocalPort} counter accept"
+      ];
+    };
+    tuwunel-admin = {
       services = [
-        "matrix-bot"
+        "tuwunel-admin-invite@"
         "tuwunel-local-media-prune"
       ];
       mode = "custom";
       extraRules = [
-        "ip daddr 127.0.0.1 tcp dport 8008 counter accept"
-        "ip daddr ${topology.guestAddress "rtc"} tcp dport 7880 counter accept"
-        "ip daddr ${topology.guestAddress "nginx"} tcp sport 8081 ct direction reply counter accept"
+        "ip daddr 127.0.0.1 tcp dport ${toString tuwunelLocalPort} counter accept"
       ];
     };
     tuwunel = {
@@ -47,6 +83,19 @@ in
     isSystemUser = true;
     group = "matrix-bot";
     home = "/var/lib/matrix-bot";
+  };
+
+  users.groups.meetd = { };
+  users.users.meetd = {
+    isSystemUser = true;
+    group = "meetd";
+    home = "/var/lib/meetd";
+  };
+
+  users.groups.tuwunel-admin = { };
+  users.users.tuwunel-admin = {
+    isSystemUser = true;
+    group = "tuwunel-admin";
   };
 
   services.matrix-tuwunel = {
@@ -225,48 +274,13 @@ in
     );
   };
 
-  systemd.services.tuwunel-local-media-prune = {
+  systemd.services.tuwunel-local-media-prune = tuwunelAdminService // {
     description = "Prune expired local Tuwunel media, retaining current avatars";
-    requires = [ "tuwunel.service" ];
-    # Reuse the bot's identity and its existing restricted API egress rules.
-    after = [ "tuwunel.service" ];
-    serviceConfig = systemdHardening.base // {
+    serviceConfig = tuwunelAdminService.serviceConfig // {
       Type = "oneshot";
-      User = "matrix-bot";
-      Group = "matrix-bot";
       TimeoutStartSec = "10m";
-      LoadCredential = [ "matrix-admin-token:${config.sops.secrets.matrix_bot_access_token.path}" ];
+      ExecStart = "${pkgs.infra.matrix-bot}/bin/tuwunel-admin prune-media";
     };
-    script = ''
-      set -euo pipefail
-      token="$(<"$CREDENTIALS_DIRECTORY/matrix-admin-token")"
-      if [[ -z "$token" || "$token" == *$'\r'* || "$token" == *$'\n'* ]]; then
-        echo "Invalid Matrix admin token credential" >&2
-        exit 1
-      fi
-
-      now="$(${pkgs.coreutils}/bin/date +%s)"
-      before_ts=$(( (now - 7 * 24 * 60 * 60) * 1000 ))
-      # Keep credentials out of argv and the journal; never follow redirects.
-      # Tuwunel compares storage mtime, not last access or message deletion time.
-      printf 'Authorization: Bearer %s\n' "$token" \
-        | ${pkgs.curl}/bin/curl \
-          --disable --silent --show-error --fail \
-          --connect-timeout 10 --max-time 540 \
-          --noproxy '*' --proto '=http' \
-          --request POST \
-          --header @- \
-          --header 'Content-Type: application/json' \
-          --data '{}' \
-          "http://127.0.0.1:8008/_synapse/admin/v1/media/delete?before_ts=$before_ts&keep_profiles=true" \
-        | ${pkgs.jq}/bin/jq --exit-status --raw-output '
-          if (.total | type == "number" and . >= 0 and . == floor) then
-            "Deleted \(.total) expired local media items (current avatars retained)"
-          else
-            error("Invalid media pruning response")
-          end
-        '
-    '';
   };
 
   systemd.timers.tuwunel-local-media-prune = {
@@ -285,9 +299,19 @@ in
         mode = "0400";
         restartUnits = [ "tuwunel.service" ];
       };
-      matrix_bot_device_id = { };
-      matrix_bot_access_token = { };
-      livekit_api_secret = { };
+      matrix_bot_device_id = {
+        restartUnits = [ "matrix-bot.service" ];
+      };
+      matrix_bot_access_token = {
+        restartUnits = [ "matrix-bot.service" ];
+      };
+      matrix_bot_control_room_id = {
+        restartUnits = [ "matrix-bot.service" ];
+      };
+      tuwunel_admin_access_token = { };
+      livekit_api_secret = {
+        restartUnits = [ "meetd.service" ];
+      };
     };
 
     templates = {
@@ -299,23 +323,6 @@ in
         group = "root";
         mode = "0400";
         restartUnits = [ "tuwunel.service" ];
-      };
-
-      "matrix-bot.env" = {
-        content = ''
-          MATRIX_USER_ID=@invite-bot:matrix.odarah.org
-          MATRIX_DEVICE_ID=${config.sops.placeholder.matrix_bot_device_id}
-          MATRIX_ACCESS_TOKEN=${config.sops.placeholder.matrix_bot_access_token}
-          LIVEKIT_API_KEY=${livekitApiKey}
-          LIVEKIT_API_SECRET=${config.sops.placeholder.livekit_api_secret}
-          LIVEKIT_API_URL=http://${topology.guestAddress "rtc"}:7880
-          LIVEKIT_WS_URL=${livekitUrl}
-          MEET_LISTEN_ADDR=${topology.guestAddress "tuwunel"}:8081
-        '';
-        owner = "matrix-bot";
-        group = "matrix-bot";
-        mode = "0400";
-        restartUnits = [ "matrix-bot.service" ];
       };
     };
   };
@@ -346,31 +353,116 @@ in
     };
   };
 
+  systemd.sockets.tuwunel-admin-invite = {
+    description = "Socket for privilege-separated Tuwunel registration token helper";
+    wantedBy = [ "sockets.target" ];
+    socketConfig = {
+      ListenStream = "/run/tuwunel-admin/invite.sock";
+      Accept = true;
+      PollLimitIntervalSec = "10min";
+      PollLimitBurst = 5;
+      SocketUser = "matrix-bot";
+      SocketGroup = "matrix-bot";
+      SocketMode = "0600";
+    };
+  };
+
+  systemd.services."tuwunel-admin-invite@" = tuwunelAdminService // {
+    description = "Privilege-separated Tuwunel registration token helper";
+    serviceConfig = tuwunelAdminService.serviceConfig // {
+      StandardInput = "socket";
+      StandardOutput = "socket";
+      StandardError = "journal";
+      RuntimeMaxSec = "15s";
+      ExecStart = "${pkgs.infra.matrix-bot}/bin/tuwunel-admin serve-invite";
+    };
+  };
+
+  systemd.sockets.meetd-control = {
+    description = "Control socket for meetd";
+    wantedBy = [ "sockets.target" ];
+    socketConfig = {
+      ListenStream = "/run/meetd/control.sock";
+      SocketUser = "matrix-bot";
+      SocketGroup = "matrix-bot";
+      SocketMode = "0600";
+      Service = "meetd.service";
+    };
+  };
+
+  systemd.services.meetd = {
+    description = "LiveKit Meet call room manager and HTTP token API";
+    wantedBy = [ "multi-user.target" ];
+    requires = [ "meetd-control.socket" ];
+    wants = [ "network-online.target" ];
+    after = [
+      "network-online.target"
+      "meetd-control.socket"
+    ];
+    unitConfig.ConditionPathExists = config.sops.secrets.livekit_api_secret.path;
+    environment = {
+      MEET_LISTEN_ADDR = "${topology.guestAddress "tuwunel"}:8081";
+      LIVEKIT_API_ADDR = "${topology.guestAddress "rtc"}:7880";
+      LIVEKIT_WS_URL = livekitUrl;
+      LIVEKIT_API_KEY = livekitApiKey;
+    };
+
+    serviceConfig = botHardening // {
+      User = "meetd";
+      Group = "meetd";
+      StateDirectory = "meetd";
+      StateDirectoryMode = "0700";
+      LoadCredential = [
+        "livekit-api-secret:${config.sops.secrets.livekit_api_secret.path}"
+      ];
+      ExecStart = "${pkgs.infra.matrix-bot}/bin/meetd";
+      Restart = "on-failure";
+      RestartSec = "10s";
+    };
+  };
+
   systemd.services.matrix-bot = {
     description = "Encrypted Matrix access and call bot";
     wantedBy = [ "multi-user.target" ];
     requires = [ "tuwunel.service" ];
-    wants = [ "network-online.target" ];
+    wants = [
+      "network-online.target"
+      "tuwunel-admin-invite.socket"
+      "meetd-control.socket"
+    ];
     after = [
       "network-online.target"
       "tuwunel.service"
+      "tuwunel-admin-invite.socket"
+      "meetd-control.socket"
     ];
-    unitConfig.ConditionPathExists = config.sops.templates."matrix-bot.env".path;
+    unitConfig.ConditionPathExists = [
+      config.sops.secrets.matrix_bot_access_token.path
+      config.sops.secrets.matrix_bot_device_id.path
+      config.sops.secrets.matrix_bot_control_room_id.path
+    ];
+    environment = {
+      INVITE_HELPER_SOCKET = "/run/tuwunel-admin/invite.sock";
+      MEETD_CONTROL_SOCKET = "/run/meetd/control.sock";
+    };
 
-    serviceConfig = systemdHardening.service // {
+    serviceConfig = botHardening // {
+      RestrictAddressFamilies = [
+        "AF_INET"
+        "AF_UNIX"
+      ];
       User = "matrix-bot";
       Group = "matrix-bot";
       StateDirectory = "matrix-bot";
       StateDirectoryMode = "0700";
-      EnvironmentFile = config.sops.templates."matrix-bot.env".path;
+      LoadCredential = [
+        "matrix-bot-access-token:${config.sops.secrets.matrix_bot_access_token.path}"
+        "matrix-bot-device-id:${config.sops.secrets.matrix_bot_device_id.path}"
+        "matrix-bot-control-room-id:${config.sops.secrets.matrix_bot_control_room_id.path}"
+      ];
       ExecStart = lib.getExe pkgs.infra.matrix-bot;
       Restart = "on-failure";
       RestartSec = "30s";
-
-      # IPAddressAllow/Deny require cgroup BPF, which the host kernel disables.
-      # The UID-scoped nftables rules above provide the egress restriction.
-      ProcSubset = "pid";
-      SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "~@resources" ];
     };
   };
 }

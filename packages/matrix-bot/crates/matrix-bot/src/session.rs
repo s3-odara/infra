@@ -14,7 +14,7 @@ use matrix_sdk::{
     authentication::matrix::MatrixSession,
     config::SyncSettings,
     encryption::CrossSigningResetAuthType,
-    ruma::{OwnedDeviceId, OwnedUserId, serde::Raw},
+    ruma::{OwnedDeviceId, OwnedRoomId, OwnedUserId, serde::Raw},
 };
 use matrix_sdk_crypto::{
     CollectStrategy, DecryptionSettings, TrustRequirement, store::CryptoStore, types::DeviceKeys,
@@ -26,10 +26,11 @@ use serde_json::{Value, json};
 
 const CRYPTO_DATABASE: &str = "matrix-sdk-crypto.sqlite3";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum StartupMode {
     Restore,
     Initialize,
+    JoinControlRoom(OwnedRoomId),
 }
 
 impl StartupMode {
@@ -37,8 +38,16 @@ impl StartupMode {
         match args {
             [] => Ok(Some(Self::Restore)),
             [arg] if arg == "--initialize-crypto-store" => Ok(Some(Self::Initialize)),
+            [arg, room_id] if arg == "--join-control-room" => {
+                let parsed: OwnedRoomId = room_id
+                    .parse()
+                    .context("invalid room_id for --join-control-room")?;
+                Ok(Some(Self::JoinControlRoom(parsed)))
+            }
             [arg] if arg == "--help" || arg == "-h" => Ok(None),
-            _ => bail!("usage: matrix-bot [--initialize-crypto-store]"),
+            _ => bail!(
+                "usage: matrix-bot [--initialize-crypto-store | --join-control-room <room_id>]"
+            ),
         }
     }
 }
@@ -150,10 +159,14 @@ pub(crate) struct PreparedSession {
 }
 
 impl PreparedSession {
-    /// Build the SDK HTTP client (loading TLS roots) and SQLite pool config
-    /// (probing CPU count via num_cpus) before Landlock confinement.
+    /// Build the SDK HTTP client and SQLite pool config (probing CPU count via
+    /// num_cpus) before Landlock confinement.
     pub(crate) fn prepare(mode: StartupMode, store_path: PathBuf) -> Result<Self> {
-        let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(30));
+        let mut builder = reqwest::Client::builder()
+            .no_proxy()
+            .no_gzip()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(120));
         if mode == StartupMode::Initialize {
             // Tuwunel uses rightmost_x_forwarded_for for password UIAA; direct localhost calls need this header.
             let mut headers = HeaderMap::new();
@@ -231,7 +244,7 @@ impl PreparedSession {
         let mut server = query_keys(http, homeserver, &session).await?;
         self.check_store(&session, server.as_ref()).await?;
 
-        let mode = self.mode;
+        let mode = self.mode.clone();
         // Let the SDK configure all stores and their locks, using the inspected path.
         let client = Client::builder()
             .homeserver_url(homeserver)
@@ -272,7 +285,10 @@ impl PreparedSession {
         session: MatrixSession,
     ) -> Result<Client> {
         ensure!(
-            self.mode == StartupMode::Restore,
+            matches!(
+                self.mode,
+                StartupMode::Restore | StartupMode::JoinControlRoom(_)
+            ),
             "PreparedSession was not prepared for Restore"
         );
         self.open_guarded(http, homeserver, session).await

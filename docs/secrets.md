@@ -53,7 +53,7 @@ just manage-secrets --target me@<HOST> restore <GUEST|host>
 | **knot** | `nginx_tsig_secret`, `prosody_tsig_secret`, `rtc_tsig_secret` | RFC2136 TSIG 検証用 |
 | **prosody** | `turn_external_secret` | `rtc` と共有 |
 | **rtc** | `turn_external_secret`, `livekit_api_secret` | `livekit_api_secret` は `tuwunel` と共有 |
-| **tuwunel** | `turn_external_secret`, `livekit_api_secret`, `matrix_bot_device_id`, `matrix_bot_access_token` | |
+| **tuwunel** | `turn_external_secret`, `livekit_api_secret`, `matrix_bot_device_id`, `matrix_bot_access_token`, `matrix_bot_control_room_id`, `tuwunel_admin_access_token` | `matrix_bot_access_token` は非管理者、`tuwunel_admin_access_token` は管理 API 専用 |
 | **sygnal** | `vapid_private_key` | PEM 形式（複数行） |
 | **radicale** | `radicale_htpasswd` | `USER:<bcrypt ハッシュ>` |
 | **wireguard** | なし | `infra.guest.secrets.enable = false` |
