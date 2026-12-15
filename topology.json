@@ -139,7 +139,7 @@
         { "protocol": "tcp", "port": "7880", "source": "nginx" },
         { "protocol": "tcp", "port": "7880", "source": "tuwunel" }
       ],
-      "allowed_egress_peers": ["knot"]
+      "allowed_egress_peers": ["knot", "rtc"]
     },
     "wireguard": {
       "host_id": 12,

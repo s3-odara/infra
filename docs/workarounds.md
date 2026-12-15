@@ -7,9 +7,9 @@
 ### Prosody 14 まで `csi_battery_saver` を使う
 
 - **箇所**: `guests/prosody/configuration.nix`
-- **理由**: 移行先予定の組み込み `csi_simple` をまだ使えない。
+- **理由**: 組み込みの `csi_simple` は Prosody 14 以降でないと使えない。
 - **対応**: Community Module の `csi_battery_saver`・`csi_muc_priorities`・`track_muc_joins` を導入する。
-- **撤去条件**: Prosody 14 で `csi_simple` へ移行できたとき。
+- **撤去条件**: Prosody 14 で `csi_simple` へ切り替えられたとき。
 
 ### Tuwunel が MSC4174 を実装するまで Sygnal を運用する
 
@@ -65,7 +65,7 @@
 ### Virtual Swap Space 導入までディスクレス zswap の代わりに zram を使う
 
 - **箇所**: `modules/host/maintenance.nix`, `modules/host/kernel.nix`
-- **理由**: `CONFIG_SYSVIPC=n` と `CONFIG_DM_CRYPT=n`（`CONFIG_MD=n`）の両立のため `randomEncryption` 付きディスク swap を廃止したが、現行カーネルの zswap はバックエンド swap なしで単独動作できない。
+- **理由**: `CONFIG_SYSVIPC=n` と `CONFIG_DM_CRYPT=n`（`CONFIG_MD=n`）の構成でディスク swap を持たないが、現行カーネルの zswap はバックエンド swap なしで単独動作できない。
 - **対応**: zswap を無効化し、`CONFIG_ZRAM=y`（`zstd`）のメモリ内圧縮 swap を使う。
 - **撤去条件**: Linux カーネルに Virtual Swap Space が正式導入され、ディスクレス zswap で動作確認できたとき。
 
@@ -76,12 +76,12 @@
 - **対応**: `system.build.installBootLoader` で `/sbin/init` symlink を更新する。
 - **撤去条件**: NixOS が Incus ゲストの init symlink を標準で更新するようになったとき。
 
-### ベースイメージ由来の既存 Nix channel state を `tmpfiles` で削除する
+### ベースイメージの Nix channel state を `tmpfiles` で削除する
 
 - **箇所**: `modules/common.nix`
-- **理由**: `nix.channel.enable = false` だけでは既存の `/root/.nix-channels` や channel profile が残り、`switch` 時の警告や古い store の GC 阻害を起こす。
-- **対応**: `systemd.tmpfiles.rules` で既存の channel state を削除する。
-- **撤去条件**: 全ホスト・ゲストから既存 state が消え、新規ベースイメージにも含まれなくなったとき。
+- **理由**: `nix.channel.enable = false` だけではベースイメージに含まれる `/root/.nix-channels` や channel profile が残り、`switch` 時の警告や古い store の GC 阻害を起こす。
+- **対応**: `systemd.tmpfiles.rules` で channel state を削除する。
+- **撤去条件**: ベースイメージに channel state が含まれなくなったとき。
 
 ### eturnal wrapper を `postFixup` で作る
 
@@ -97,7 +97,7 @@
 - **対応**: 起動前に `knotc conf-check` を実行する。
 - **撤去条件**: シークレットを公開せずビルド時に検証できるようになったとき。
 
-## Incus・ネットワーク・バックアップ
+## Incus・ネットワーク
 
 ### Incus provider の ACL 表現差を吸収する
 
