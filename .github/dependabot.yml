@@ -20,22 +20,6 @@ updates:
         patterns:
           - "*"
 
-  - package-ecosystem: gomod
-    directories:
-      - /packages/audit-alerts
-      - /packages/nix-store-dedup
-      - /packages/web-client-html
-    schedule:
-      interval: weekly
-    allow:
-      - dependency-type: all
-    cooldown:
-      default-days: 7
-    groups:
-      all:
-        patterns:
-          - "*"
-
   - package-ecosystem: npm
     directory: /packages/meet-web
     schedule:

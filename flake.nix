@@ -118,6 +118,7 @@
           curl
           gh
           gnupg
+          go
           jq
           mkpasswd
           nixos-anywhere
