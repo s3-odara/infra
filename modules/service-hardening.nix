@@ -37,28 +37,33 @@ in
   # Hosts and guests set max-jobs = 0 (substituter fetches only, no local builds),
   # so nix-daemon only needs a private mount namespace (CAP_SYS_ADMIN + mount)
   # to remount the host's read-only /nix/store writable inside workers.
-  systemd.services.nix-daemon.serviceConfig = systemdHardening // {
-    CapabilityBoundingSet = [
-      "CAP_CHOWN"
-      "CAP_DAC_OVERRIDE"
-      "CAP_DAC_READ_SEARCH"
-      "CAP_FOWNER"
-      "CAP_SYS_ADMIN"
-      "CAP_SYS_PTRACE"
-    ];
-    # Follow GC root symlinks under /root and /home (e.g. flake-registry.json).
-    ProtectHome = "read-only";
-    # GC's findRuntimeRoots() scans /proc/<pid> of all running processes.
-    ProtectProc = "default";
-    ReadWritePaths = [ "/nix" ];
-    RestrictAddressFamilies = systemdHardening.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
-    RestrictNamespaces = [ "mnt" ];
-    SystemCallFilter = systemdHardening.SystemCallFilter ++ [
-      "@chown"
-      "mount"
-    ];
-    # Keep newly created store paths and daemon state readable by non-root clients.
-    UMask = "0022";
+  systemd.services.nix-daemon = {
+    # Keep narinfo/binary-cache SQLite out of /root/.cache (read-only under ProtectHome).
+    environment.XDG_CACHE_HOME = "/var/cache/nix-daemon";
+    serviceConfig = systemdHardening // {
+      CacheDirectory = "nix-daemon";
+      CapabilityBoundingSet = [
+        "CAP_CHOWN"
+        "CAP_DAC_OVERRIDE"
+        "CAP_DAC_READ_SEARCH"
+        "CAP_FOWNER"
+        "CAP_SYS_ADMIN"
+        "CAP_SYS_PTRACE"
+      ];
+      # Follow GC root symlinks under /root and /home (e.g. flake-registry.json).
+      ProtectHome = "read-only";
+      # GC's findRuntimeRoots() scans /proc/<pid> of all running processes.
+      ProtectProc = "default";
+      ReadWritePaths = [ "/nix" ];
+      RestrictAddressFamilies = systemdHardening.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
+      RestrictNamespaces = [ "mnt" ];
+      SystemCallFilter = systemdHardening.SystemCallFilter ++ [
+        "@chown"
+        "mount"
+      ];
+      # Keep newly created store paths and daemon state readable by non-root clients.
+      UMask = "0022";
+    };
   };
 
   # Delegate store GC and /proc root scanning to nix-daemon so nix-gc only needs
