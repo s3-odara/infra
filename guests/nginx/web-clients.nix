@@ -21,22 +21,27 @@ let
       frameAncestors ? "'none'",
       styleDirectives ? [ "style-src 'self' 'unsafe-inline'" ],
       frameSrc ? "'self'",
+      federatedCalls ? false,
       extraConnectSrc ? [ ],
     }:
     hashes:
     let
       homeserverSrc = if homeserver == null then "" else " https://${homeserver}";
-      connectSrc = builtins.concatStringsSep " " (
-        [
-          "'self'"
-        ]
-        ++ (if homeserver == null then [ ] else [ "https://${homeserver}" ])
-        ++ [
-          "https://${rtcHost}"
-          "wss://${rtcHost}"
-        ]
-        ++ extraConnectSrc
-      );
+      # Federated MatrixRTC calls connect to remote LiveKit SFUs (wss:) and
+      # fetch LiveKit JWTs / validate endpoints on remote servers (https:).
+      defaultConnectSrc =
+        if federatedCalls then
+          [
+            "https:"
+            "wss:"
+          ]
+        else
+          (if homeserver == null then [ ] else [ "https://${homeserver}" ])
+          ++ [
+            "https://${rtcHost}"
+            "wss://${rtcHost}"
+          ];
+      connectSrc = builtins.concatStringsSep " " ([ "'self'" ] ++ defaultConnectSrc ++ extraConnectSrc);
     in
     builtins.concatStringsSep "; " (
       [
@@ -62,6 +67,7 @@ let
 
   sableCsp = clientCsp {
     frameSrc = null; # Fall back to default-src 'none'.
+    federatedCalls = true;
     extraConnectSrc = [ "blob:" ];
   };
   cinnyCsp = clientCsp {
@@ -72,10 +78,18 @@ let
       "style-src-attr 'none'"
     ];
   };
-  cinnyCallCsp = clientCsp { frameAncestors = "'self'"; };
+  cinnyCallCsp = clientCsp {
+    frameAncestors = "'self'";
+    federatedCalls = true;
+  };
   elementCsp = clientCsp {
     frameAncestors = "'self'";
     frameSrc = "'self' blob:";
+  };
+  elementEmbeddedCallCsp = clientCsp {
+    frameAncestors = "'self'";
+    frameSrc = "'self' blob:";
+    federatedCalls = true;
   };
   meetCsp = builtins.concatStringsSep "; " [
     "default-src 'none'"
@@ -235,7 +249,7 @@ let
     ${writeCsp {
       html = "${element}/widgets/element-call/index.html";
       output = ''"$out/element-embedded-call.csp"'';
-      policy = elementCsp;
+      policy = elementEmbeddedCallCsp;
     }}
     printf '%s\n' "${meetCsp}" > "$out/meet.csp"
   '';
