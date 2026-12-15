@@ -43,3 +43,88 @@ infra_prefetch_github_main() {
     return 1
   fi
 }
+
+infra_fail() {
+  local name=${INFRA_SCRIPT_NAME:-${0##*/}}
+  echo "${name%.sh}: $*" >&2
+  exit 1
+}
+
+infra_log() {
+  printf '\n==> %s\n' "$*"
+}
+
+infra_require_no_args() {
+  (($# == 0)) && return 0
+  if (($# == 1)) && [[ $1 == -h || $1 == --help ]]; then
+    if declare -F usage >/dev/null; then
+      usage
+    else
+      printf 'Usage: %s (takes no arguments)\n' "${0##*/}"
+    fi
+    exit 0
+  fi
+  if declare -F usage >/dev/null; then
+    usage >&2
+  fi
+  infra_fail "this command takes no arguments"
+}
+
+infra_require_non_root() {
+  ((EUID != 0)) || infra_fail "refusing to run as root"
+}
+
+infra_require_clean_repo() {
+  local root=$1 status
+  [[ -f "$root/flake.nix" ]] || infra_fail "flake.nix not found in repository root: $root"
+  status=$(git -C "$root" status --porcelain --untracked-files=no) ||
+    infra_fail "could not inspect git status in $root"
+  [[ -z $status ]] || infra_fail "tracked changes must be committed or stashed first"
+}
+
+infra_init_updater() {
+  local root=$1
+  shift
+  infra_require_no_args "$@"
+  infra_require_non_root
+  infra_require_clean_repo "$root"
+}
+
+infra_atomic_replace() {
+  local target=$1
+  shift
+  local temporary
+  temporary=$(mktemp "${target}.update.XXXXXX")
+  if ! "$@" <"$target" >"$temporary"; then
+    rm -f -- "$temporary"
+    return 1
+  fi
+  if ! chmod --reference="$target" "$temporary" || ! mv -- "$temporary" "$target"; then
+    rm -f -- "$temporary"
+    return 1
+  fi
+}
+
+infra_nix_fod_hash() {
+  local description=$1
+  shift
+  local build_output hash
+  if build_output=$(nix build --no-link "$@" 2>&1); then
+    infra_fail "placeholder $description was unexpectedly accepted"
+  fi
+
+  hash=$(printf '%s\n' "$build_output" |
+    sed -n 's/^[[:space:]]*got:[[:space:]]*\(sha256-[A-Za-z0-9+\/=]*\).*$/\1/p' |
+    tail -n 1)
+  if [[ -z $hash ]]; then
+    printf '%s\n' "$build_output" >&2
+    infra_fail "could not determine $description"
+  fi
+  printf '%s\n' "$hash"
+}
+
+infra_nix_fod_attr_hash() {
+  local description=$1 root=$2 attr=$3
+  infra_nix_fod_hash "$description" --impure --expr \
+    "(builtins.getFlake \"git+file://$root\").packages.\${builtins.currentSystem}.$attr.overrideAttrs { outputHash = \"\"; outputHashAlgo = \"sha256\"; }"
+}
