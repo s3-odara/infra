@@ -336,7 +336,6 @@ in
           };
           extraServiceConfig = {
             CacheDirectory = resticCacheName;
-            CacheDirectoryMode = "0700";
           };
         };
 

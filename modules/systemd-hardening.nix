@@ -10,6 +10,7 @@ let
   };
 
   service = process // {
+    CacheDirectoryMode = "0700";
     CapabilityBoundingSet = "";
     InaccessiblePaths = [
       "-/etc/nixos-secrets"
