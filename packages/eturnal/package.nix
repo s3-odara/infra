@@ -17,13 +17,31 @@ let
   inherit (beamPackages) fetchRebar3Deps rebar3Relx;
   pins = builtins.fromJSON (builtins.readFile ./pins.json);
 
-  src = fetchFromGitHub {
-    owner = "processone";
-    repo = "eturnal";
-    # Upstream does not sign this release tag; the updater trusts the official
-    # processone repository, resolves the tag once, and pins that commit.
-    rev = pins.commit;
-    hash = pins.srcHash;
+  mkSource =
+    { commit, srcHash }:
+    fetchFromGitHub {
+      owner = "processone";
+      repo = "eturnal";
+      # Upstream does not sign this release tag; the updater trusts the official
+      # processone repository, resolves the tag once, and pins that commit.
+      rev = commit;
+      hash = srcHash;
+    };
+
+  mkDeps =
+    {
+      version,
+      src,
+      depsHash,
+    }:
+    fetchRebar3Deps {
+      name = "eturnal-deps";
+      inherit version src;
+      sha256 = depsHash;
+    };
+
+  src = mkSource {
+    inherit (pins) commit srcHash;
   };
 in
 rebar3Relx {
@@ -32,12 +50,22 @@ rebar3Relx {
   inherit src;
   releaseType = "release";
 
-  checkouts = fetchRebar3Deps {
-    name = "eturnal-deps";
-    version = pins.version;
+  checkouts = mkDeps {
     inherit src;
-    sha256 = pins.depsHash;
+    inherit (pins) version depsHash;
   };
+
+  passthru.fetchDepsFor =
+    {
+      version,
+      commit,
+      srcHash,
+      depsHash ? "",
+    }:
+    mkDeps {
+      inherit version depsHash;
+      src = mkSource { inherit commit srcHash; };
+    };
 
   buildPlugins = [ beamPackages.pc ];
   nativeBuildInputs = [ makeWrapper ];
