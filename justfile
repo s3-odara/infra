@@ -29,6 +29,7 @@ help topic="":
       upgrade-host            Upgrade the host configuration
       regenerate-sops         Regenerate .sops.yaml
       update-eturnal          Update eturnal and its locked dependencies
+      update-go               Update Go module dependencies and Nix vendor hashes
       update-providers        Update OpenTofu provider locks
       update-sygnal           Update Sygnal
       update-web-clients      Update Sable
@@ -161,6 +162,10 @@ install-host configuration target:
 # eturnal本体と固定したErlang依存を更新する
 update-eturnal:
     nix shell "git+file://{{ repo_root }}#gh" "git+file://{{ repo_root }}#jq" -c ./scripts/update-eturnal.sh
+
+# Goパッケージの依存とvendorHashを更新する。Go本体はupdate-flakeで更新する
+update-go:
+    nix shell "git+file://{{ repo_root }}#go" -c ./scripts/update-go.sh
 
 # OpenTofu providerを更新する
 update-providers:
