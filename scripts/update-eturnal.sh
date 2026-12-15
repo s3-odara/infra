@@ -36,24 +36,20 @@ if [[ $version == "$current_version" && $commit == "$current_commit" && $src_has
   exit 0
 fi
 
-# fetchRebar3Deps consumes this exact source and its upstream rebar.lock. Force a
-# fixed-output mismatch so Nix computes the locked dependency set's new hash;
-# the package runs Rebar's get-deps against that lock, never a lock update.
-fake_hash="sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+# fetchRebar3Deps consumes this exact source and its upstream rebar.lock. Compute
+# the locked dependency set's hash in memory first so pins.json stays untouched
+# if the fetch fails; the package runs Rebar's get-deps against that lock.
+infra_log "Calculating the Rebar3 dependency hash"
+deps_hash=$(infra_nix_fod_hash "the Rebar3 dependency hash" --impure --expr \
+  "(builtins.getFlake \"git+file://$repo_root\").packages.\${builtins.currentSystem}.eturnal.fetchDepsFor { version = \"$version\"; commit = \"$commit\"; srcHash = \"$src_hash\"; }")
+
 # shellcheck disable=SC2016 # jq filter expressions.
 infra_atomic_replace "$pins_file" \
   jq \
   --arg version "$version" \
   --arg commit "$commit" \
   --arg srcHash "$src_hash" \
-  --arg depsHash "$fake_hash" \
+  --arg depsHash "$deps_hash" \
   '.version = $version | .commit = $commit | .srcHash = $srcHash | .depsHash = $depsHash'
-
-infra_log "Calculating the Rebar3 dependency hash"
-deps_hash=$(infra_nix_fod_hash "the Rebar3 dependency hash" "git+file://$repo_root#eturnal")
-
-# shellcheck disable=SC2016 # jq filter expression.
-infra_atomic_replace "$pins_file" \
-  jq --arg depsHash "$deps_hash" '.depsHash = $depsHash'
 
 git -C "$repo_root" diff --stat -p -- packages/eturnal
