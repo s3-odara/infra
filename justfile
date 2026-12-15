@@ -85,9 +85,9 @@ _check-tofu:
       done'
 
 _check-shell:
-    find scripts modules packages -type f -name '*.sh' -print0 | xargs -0 -r bash -n
-    find scripts modules packages -type f -name '*.sh' -print0 | xargs -0 -r nix shell "git+file://{{ repo_root }}#shfmt" -c shfmt -d -i 2
-    find scripts modules packages -type f -name '*.sh' -print0 | xargs -0 -r nix shell "git+file://{{ repo_root }}#shellcheck" -c shellcheck -x
+    find scripts modules packages -path '*/vendor' -prune -o -type f -name '*.sh' -print0 | xargs -0 -r bash -n
+    find scripts modules packages -path '*/vendor' -prune -o -type f -name '*.sh' -print0 | xargs -0 -r nix shell "git+file://{{ repo_root }}#shfmt" -c shfmt -d -i 2
+    find scripts modules packages -path '*/vendor' -prune -o -type f -name '*.sh' -print0 | xargs -0 -r nix shell "git+file://{{ repo_root }}#shellcheck" -c shellcheck -x
     bash scripts/tests/log-collection.sh
 
 _check-sops:
