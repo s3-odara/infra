@@ -279,6 +279,7 @@ in
   config = {
     boot.kernelPackages = pkgs.linuxPackagesFor hostKernel;
     system.build.kernelConfig = generatedKernelConfig;
+    systemd.coredump.enable = lib.mkIf (hostKernel.config.isDisabled "COREDUMP") false;
 
     assertions =
       map (option: {
