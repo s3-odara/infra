@@ -24,6 +24,7 @@ in
     ./monitoring.nix
     ./secrets.nix
     ./unbound.nix
+    ./uplink.nix
   ];
 
   networking = {

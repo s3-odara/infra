@@ -64,7 +64,7 @@ Incus Network ACL は `drop` > `reject` > `allow` の優先度で評価される
 
 ### ホストを追加するとき
 
-`hosts/<HOST>/configuration.nix`、`hosts/<HOST>/kernel.config`、`topology.json` の `hosts.<HOST>` を追加する（`flake.nix` と `tofu/` は自動で追従する）。上流 NIC の差分は `10-uplink` に寄せる。標準前提（単一ディスク Btrfs・IPv4 のみ・VPS）から外れる物理差分は、`hosts/` 側で `lib.mkForce` を重ねず `modules/host/` にオプションを足して吸収する。
+`hosts/<HOST>/configuration.nix`、`hosts/<HOST>/kernel.config`、`topology.json` の `hosts.<HOST>` を追加する（`flake.nix` と `tofu/` は自動で追従する）。上流 NIC の MAC アドレスは `infra.host.uplink.macAddress` に寄せ、IPv4 アドレス・prefix 長・ゲートウェイは `topology.json` の `hosts.<HOST>` を正本として静的に設定する。標準前提（単一ディスク Btrfs・IPv4 のみ・VPS）から外れる物理差分は、`hosts/` 側で `lib.mkForce` を重ねず `modules/host/` にオプションを足して吸収する。
 
 ### ゲストを追加するとき
 
@@ -72,7 +72,7 @@ Incus Network ACL は `drop` > `reject` > `allow` の優先度で評価される
 
 ## IPv6 方針
 
-現在はホスト・ゲストともに IPv6 を無効化している。ゲストへ IPv6 を配るのは、Incus ACL を IPv4 と一元管理できる次のいずれかが使えるホストに限る。
+現在はホスト・ゲストともに IPv6 を無効化している。networkd はリンクローカルアドレスを付けるリンクで `disable_ipv6` sysctl を上書きするため、`infra.host.uplink` で `LinkLocalAddressing = "no"` を指定して uplink の IPv6 も止めている。ゲストへ IPv6 を配るのは、Incus ACL を IPv4 と一元管理できる次のいずれかが使えるホストに限る。
 
 - `routed-prefix`（優先）: 上流ルーターがゲスト用 prefix 全体をホストへ route する方式。Incus managed bridge に prefix を設定して RA / DHCPv6 を配り、IPv6 NAT や forward は使わない。`ip -6 address` に `/64` が見えても on-link のだけの場合があるため、prefix 全体がホストへ route されていることと追加 source address の制限を事前に確認する。
 - `l2-bridge`: 複数 MAC と promiscuous mode がプロバイダ仕様として明示されている場合のみ（実機で動いただけでは採用しない）。上流ルーターの RA / DHCPv6 をゲストが直接受ける。
@@ -87,6 +87,7 @@ IPv6 トンネルを使う場合はホストまたは外部ルーターで終端
 
 ### 有効化時の設計とハードニング
 
+- ホスト自身の uplink は IPv6 も静的に設定し（アドレス・prefix 長・ゲートウェイは `topology.json`）、`IPv6AcceptRA = false` を維持して RA を解析しない。リンクローカルは NDP やリンクローカルゲートウェイに必要なので有効に戻す。`l2-bridge` ではホストのアドレスを uplink ではなくブリッジ側に付ける。
 - `routed-prefix` で配る固定アドレスは `topology.json` / OpenTofu 側を正本とし、ゲストの NixOS 構成へ重複記載しない。`l2-bridge` で動的アドレスになる公開ゲストは OpenTofu 外で DDNS を管理する。
 - `public_ports` は IPv6 では forward を作らず、Incus ACL の許可だけに使う。
 - WireGuard エンドポイントの IPv6 公開と、VPN クライアントへの IPv6 配布は分けて扱う（後者は VPN 内のアドレス設計・forwarding・filtering が別に必要）。
