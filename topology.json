@@ -4,6 +4,8 @@
   "hosts": {
     "aracha-ovh": {
       "public_ipv4": "15.235.184.173",
+      "public_ipv4_prefix_length": 32,
+      "public_ipv4_gateway": "15.235.184.1",
       "guests": [
         "knot",
         "nginx",
@@ -16,7 +18,9 @@
       ]
     },
     "mecha-vultr": {
-      "public_ipv4": "167.179.72.51",
+      "public_ipv4": "192.0.2.10",
+      "public_ipv4_prefix_length": 24,
+      "public_ipv4_gateway": "192.0.2.1",
       "guests": [
         "knot",
         "nginx",
@@ -29,6 +33,8 @@
     },
     "tencha-conoha": {
       "public_ipv4": "133.117.77.64",
+      "public_ipv4_prefix_length": 23,
+      "public_ipv4_gateway": "133.117.76.1",
       "guests": [
         "knot",
         "nginx",

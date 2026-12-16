@@ -20,15 +20,7 @@ in
     ];
   };
 
-  systemd.network.links."10-uplink" = {
-    matchConfig.MACAddress = "fa:16:3e:f0:bc:d0";
-    linkConfig.Name = "uplink0";
-  };
-
-  systemd.network.networks."10-uplink" = {
-    matchConfig.Name = "uplink0";
-    networkConfig.DHCP = "ipv4";
-  };
+  infra.host.uplink.macAddress = "fa:16:3e:f0:bc:d0";
 
   infra.host.secrets.enableHealthchecks = true;
 

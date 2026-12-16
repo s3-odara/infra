@@ -2,12 +2,13 @@
 
 ## 初回導入の流れ
 
-1. 管理端末からホスト OS を導入する（`nixos-anywhere` が対象ディスクを再パーティションし、既存データを消去する）。
+1. uplink は静的設定なので、導入前にプロバイダのコントロールパネルや導入前 OS の `ip -4 addr` / `ip -4 route` で MAC アドレス・IPv4 アドレス・prefix 長・ゲートウェイを確認し、`topology.json` の `hosts.<HOST>`（`public_ipv4`・`public_ipv4_prefix_length`・`public_ipv4_gateway`）と `infra.host.uplink.macAddress` に書く。
+2. 管理端末からホスト OS を導入する（`nixos-anywhere` が対象ディスクを再パーティションし、既存データを消去する）。
    ```bash
    just install-host <HOST> root@<TARGET>
    ```
    実行時に入力した `me` の doas パスワードハッシュが一時ディレクトリ経由で `/etc/nixos-secrets/me-password-hash` に配置される。
-2. ホストへリポジトリを置き、`just apply-tofu` → `just manage-secrets init <GUEST|host>`（[シークレット管理](secrets.md)）→ 暗号文を `main` へ push → `just upgrade-guests` の順で進める。
+3. ホストへリポジトリを置き、`just apply-tofu` → `just manage-secrets init <GUEST|host>`（[シークレット管理](secrets.md)）→ 暗号文を `main` へ push → `just upgrade-guests` の順で進める。
 
 ## デプロイと管理端末からの直接転送
 

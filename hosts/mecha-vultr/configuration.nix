@@ -16,13 +16,5 @@
     ];
   };
 
-  systemd.network.links."10-uplink" = {
-    matchConfig.MACAddress = "56:00:05:13:a4:8d";
-    linkConfig.Name = "uplink0";
-  };
-
-  systemd.network.networks."10-uplink" = {
-    matchConfig.Name = "uplink0";
-    networkConfig.DHCP = "ipv4";
-  };
+  infra.host.uplink.macAddress = "56:00:05:13:a4:8d";
 }
