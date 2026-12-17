@@ -231,6 +231,7 @@ in
       livekit = {
         url = livekitUrl;
         api_key = livekitApiKey;
+        remote_publish_servers = [ ];
       };
       error_on_unknown_config_opts = true;
     };
