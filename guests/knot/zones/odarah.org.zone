@@ -14,29 +14,40 @@ _acme-challenge.conference.xmpp.odarah.org. 300 IN CNAME conference-xmpp._acme-c
 _acme-challenge.share.xmpp.odarah.org. 300 IN CNAME share-xmpp._acme-challenge.odarah.org.
 _acme-challenge.turn.odarah.org. 300 IN CNAME turn._acme-challenge.odarah.org.
 odarah.org. 3600 IN A 15.235.184.173
+odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 odarah.org. 3600 IN HTTPS 1 . alpn="h2"
 ns.odarah.org. 3600 IN A 15.235.184.173
 matrix.odarah.org. 3600 IN A 15.235.184.173
+matrix.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 matrix.odarah.org. 3600 IN HTTPS 1 . alpn="h2"
 meet.odarah.org. 3600 IN A 15.235.184.173
+meet.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 meet.odarah.org. 3600 IN HTTPS 1 . alpn="h2"
 rtc.matrix.odarah.org. 3600 IN A 15.235.184.173
+rtc.matrix.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 sable.matrix.odarah.org. 3600 IN A 15.235.184.173
+sable.matrix.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 sable.matrix.odarah.org. 3600 IN HTTPS 1 . alpn="h2"
 dav.odarah.org. 3600 IN A 15.235.184.173
+dav.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 dav.odarah.org. 3600 IN HTTPS 1 . alpn="h2"
 cinny.matrix.odarah.org. 3600 IN A 15.235.184.173
+cinny.matrix.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 cinny.matrix.odarah.org. 3600 IN HTTPS 1 . alpn="h2"
 element.matrix.odarah.org. 3600 IN A 15.235.184.173
+element.matrix.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 element.matrix.odarah.org. 3600 IN HTTPS 1 . alpn="h2"
 xmpp.odarah.org. 3600 IN A 15.235.184.173
+xmpp.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 turn.odarah.org. 3600 IN A 15.235.184.173
+turn.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 _xmpp-client._tcp.xmpp.odarah.org. 3600 IN SRV 30 5 5222 xmpp.odarah.org.
 _xmpps-client._tcp.xmpp.odarah.org. 3600 IN SRV 10 5 443 xmpp.odarah.org.
 _xmpps-client._tcp.xmpp.odarah.org. 3600 IN SRV 20 5 5223 xmpp.odarah.org.
 _xmpp-server._tcp.xmpp.odarah.org. 3600 IN SRV 30 5 5269 xmpp.odarah.org.
 _xmpps-server._tcp.xmpp.odarah.org. 3600 IN SRV 20 5 5270 xmpp.odarah.org.
 conference.xmpp.odarah.org. 3600 IN A 15.235.184.173
+conference.xmpp.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 _xmpp-server._tcp.conference.xmpp.odarah.org. IN SRV 30 5 5269 xmpp.odarah.org.
 _xmpps-server._tcp.conference.xmpp.odarah.org. 3600 IN SRV 20 5 5270 xmpp.odarah.org.
 _443._tcp.xmpp.odarah.org. 300 IN TLSA 3 1 1 b28d146a7c48c9d6ed550b601266375f3659fce2992b7b169e601add4462d290
@@ -45,6 +56,7 @@ _5223._tcp.xmpp.odarah.org. 300 IN TLSA 3 1 1 b28d146a7c48c9d6ed550b601266375f36
 _5269._tcp.xmpp.odarah.org. 300 IN TLSA 3 1 1 b28d146a7c48c9d6ed550b601266375f3659fce2992b7b169e601add4462d290
 _5270._tcp.xmpp.odarah.org. 300 IN TLSA 3 1 1 b28d146a7c48c9d6ed550b601266375f3659fce2992b7b169e601add4462d290
 share.xmpp.odarah.org. 3600 IN A 15.235.184.173
+share.xmpp.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 odarah.org. 3600 IN CAA 0 issue "letsencrypt.org;accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/3653530941;validationmethods=dns-01"
 odarah.org. 3600 IN CAA 0 issuewild ";"
 odarah.org. 3600 IN CAA 0 issuemail ";"
