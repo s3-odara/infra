@@ -66,7 +66,10 @@ in
 
     settings = {
       server = {
-        listen = [ "0.0.0.0@53" ];
+        listen = [
+          "0.0.0.0@53"
+          "::@53"
+        ];
         identity = "";
         version = "";
         nsid = "";

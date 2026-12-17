@@ -2,7 +2,7 @@
 
 ## 初回導入の流れ
 
-1. uplink は静的設定なので、導入前にプロバイダのコントロールパネルや導入前 OS の `ip -4 addr` / `ip -4 route` で MAC アドレス・IPv4 アドレス・prefix 長・ゲートウェイを確認し、`topology.json` の `hosts.<HOST>`（`public_ipv4`・`public_ipv4_prefix_length`・`public_ipv4_gateway`）と `infra.host.uplink.macAddress` に書く。
+1. uplink は静的設定なので、導入前にプロバイダのコントロールパネルや導入前 OS の `ip -4 addr` / `ip -4 route` で MAC アドレス・IPv4 アドレス・prefix 長・ゲートウェイを確認し、`topology.json` の `hosts.<HOST>`（`public_ipv4`・`public_ipv4_prefix_length`・`public_ipv4_gateway`）と `infra.host.uplink.macAddress` に書く。IPv6 も同様に公開アドレス・prefix 長・ゲートウェイを確認し、`public_ipv6`・`public_ipv6_prefix_length`・`public_ipv6_gateway` を実値にする。`2001:db8::/32` の値は例示用なので、そのままインストールしない。
 2. 管理端末からホスト OS を導入する（`nixos-anywhere` が対象ディスクを再パーティションし、既存データを消去する）。
    ```bash
    just install-host <HOST> root@<TARGET>

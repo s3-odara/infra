@@ -39,6 +39,7 @@ resource "incus_instance" "guest" {
 
     properties = merge(local.base_eth0_properties, {
       "ipv4.address"                        = each.value.ipv4
+      "ipv6.address"                        = each.value.ipv6
       "security.acls"                       = incus_network_acl.guest[each.key].name
       "security.acls.default.egress.action" = "allow"
     })

@@ -23,8 +23,13 @@ in
     hostName = lib.mkDefault guestName;
     useDHCP = lib.mkDefault true;
     firewall.enable = lib.mkDefault false;
-    # The Incus network does not provide IPv6 connectivity to guests.
-    enableIPv6 = false;
+    enableIPv6 = true;
+    # Keep the resolver at the IPv4 bridge gateway, as expected by the UID
+    # egress policies. It can still return AAAA records over IPv4.
+    dhcpcd.extraConfig = ''
+      nooption dhcp6_name_servers,dhcp6_domain_search
+      nooption nd_rdnss,nd_dnssl
+    '';
   };
 
   # Nix may need Git to fetch git-based sources while evaluating a remote flake.

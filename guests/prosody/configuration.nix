@@ -9,12 +9,13 @@
 let
   certificates = import ../../modules/certificates.nix { inherit lib; };
   topology = import ../../modules/topology.nix;
+  host = topology.hosts.${hostName};
   maintenanceSchedule = import ../../modules/maintenance-schedule.nix;
 in
 {
   infra.guest.egressPolicy.users.prosody = {
     services = [ "prosody" ];
-    mode = "public-ipv4";
+    mode = "public-ip";
   };
 
   services.prosody = {
@@ -224,7 +225,7 @@ in
       turn_external_secret = ENV_TURN_EXTERNAL_SECRET
       turn_external_tls_port = 443
       -- used only by prosody check dns
-      external_addresses = { "${topology.hosts.${hostName}.public_ipv4}" }
+      external_addresses = { "${host.public_ipv4}", "${host.public_ipv6}" }
     '';
   };
 

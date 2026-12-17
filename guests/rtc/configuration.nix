@@ -1,5 +1,6 @@
 {
   config,
+  hostName,
   lib,
   pkgs,
   ...
@@ -9,30 +10,36 @@ let
   certificates = import ../../modules/certificates.nix { inherit lib; };
   topology = import ../../modules/topology.nix;
   privateAddress = topology.guestAddress "rtc";
+  privateAddressIPv6 = topology.guestAddressIPv6 "rtc";
   inherit (topology.guests.rtc.public_udp_port_ranges) relay media;
   portRange = range: "${toString range.start}-${toString range.end}";
+  host = topology.hosts.${hostName};
   turnHost = certificates.profiles.rtc.domain;
   livekitApiKey = "tuwunel";
 in
 {
   imports = [ ./eturnal.nix ];
 
+  # eturnal binds the dedicated DHCPv6 address, not the IPv6 wildcard.
+  networking.dhcpcd.wait = "both";
+
   infra.guest.egressPolicy.users = {
     livekit = {
       services = [ "livekit" ];
-      mode = "public-ipv4";
+      mode = "public-ip";
       extraRules = [
         "ip daddr ${topology.guestAddress "tuwunel"} tcp dport 8008 counter accept"
       ];
     };
     eturnal = {
       services = [ "eturnal" ];
-      mode = "public-ipv4";
+      mode = "public-ip";
       extraRules = [
         # Allow eturnalctl reload/stop over the local Erlang distribution port.
         "ip daddr 127.0.0.1 tcp dport { 3470, 4369 } counter accept"
         # Relay directly to LiveKit within this guest, without host hairpin NAT.
         ''oifname "lo" ip daddr ${privateAddress} udp sport ${portRange relay} udp dport ${portRange media} counter accept''
+        ''oifname "lo" ip6 daddr ${privateAddressIPv6} udp sport ${portRange relay} udp dport ${portRange media} counter accept''
       ];
     };
   };
@@ -56,9 +63,11 @@ in
         tcp_port = 7881;
         port_range_start = media.start;
         port_range_end = media.end;
-        use_external_ip = true;
+        # Advertise the same public address(es) as the Incus forwards.
+        use_external_ip = false;
+        node_ip = "${host.public_ipv4},${host.public_ipv6}";
         external_ip_only = true;
-        # Keep the mapped public candidate and add the LAN candidate for local TURN.
+        # Keep the public candidates and add the private candidates for local TURN.
         advertise_internal_ip = true;
         enable_loopback_candidate = false;
         turn_servers = [

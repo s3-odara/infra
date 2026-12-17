@@ -13,7 +13,7 @@
 | `topology.json` | `flake.nix`（`nixosConfigurations.<HOST>` / `<HOST>-<GUEST>` を生成）、`modules/topology.nix`、`tofu/`、`cloudflare/r2-archives.tf`、`scripts/guest-list.sh`、CI | `guests.<GUEST>.monthly_archive` と `infra.guest.backup.enable` が食い違うと Nix 評価が assertion で落ちる。`monthly_archive: true` のゲストだけ R2 バケットが作られる。 |
 | `modules/certificates.nix` | ACME 証明書 SAN、Knot の RFC2136 更新許可オーナー、ホスト CT 監視の SPKI ピン | ドメイン追加や鍵再生成時はここを更新する。 |
 | `cachix.json` | Nix substituter（`modules/cachix.nix`）、GitHub Actions 変数（`github/main.tf`） | キャッシュ切替時に編集する。 |
-| `non-public-ipv4.json` | ゲスト nftables egress（`modules/guest/non-public-ipv4.nix`）、Incus Network ACL（`tofu/acls.tf`） | 外部宛先から除外する非公開 IPv4 レンジ。 |
+| `non-public-ipv4.json` / `non-public-ipv6.json` | ゲスト nftables egress、Incus Network ACL（`tofu/acls.tf`） | 外部宛先から除外する特殊用途アドレス。IPv6 の ULA とリンクローカルは ACL で別扱い。 |
 | `secrets/**/recipient.txt` | `.sops.yaml`（`just regenerate-sops` で生成）、ゲスト月次バックアップ暗号化（`modules/guest/secrets.nix` / `backup.nix`） | `.sops.yaml` は手動編集しない。`just check` で差分を検知する。 |
 
 ## 権限・ビルド・分離の方針
@@ -64,7 +64,7 @@ Incus Network ACL は `drop` > `reject` > `allow` の優先度で評価される
 
 ### ホストを追加するとき
 
-`hosts/<HOST>/configuration.nix`、`hosts/<HOST>/kernel.config`、`topology.json` の `hosts.<HOST>` を追加する（`flake.nix` と `tofu/` は自動で追従する）。上流 NIC の MAC アドレスは `infra.host.uplink.macAddress` に寄せ、IPv4 アドレス・prefix 長・ゲートウェイは `topology.json` の `hosts.<HOST>` を正本として静的に設定する。標準前提（単一ディスク Btrfs・IPv4 のみ・VPS）から外れる物理差分は、`hosts/` 側で `lib.mkForce` を重ねず `modules/host/` にオプションを足して吸収する。
+`hosts/<HOST>/configuration.nix`、`hosts/<HOST>/kernel.config`、`topology.json` の `hosts.<HOST>` を追加する（`flake.nix` と `tofu/` は自動で追従する）。上流 NIC の MAC アドレスは `infra.host.uplink.macAddress` に寄せ、IPv4 アドレス・prefix 長・ゲートウェイは `topology.json` の `hosts.<HOST>` を正本として静的に設定する。標準前提（単一ディスク Btrfs・VPS）から外れる物理差分は、`hosts/` 側で `lib.mkForce` を重ねず `modules/host/` にオプションを足して吸収する。
 
 ### ゲストを追加するとき
 
@@ -72,27 +72,26 @@ Incus Network ACL は `drop` > `reject` > `allow` の優先度で評価される
 
 ## IPv6 方針
 
-現在はホスト・ゲストともに IPv6 を無効化している。networkd はリンクローカルアドレスを付けるリンクで `disable_ipv6` sysctl を上書きするため、`infra.host.uplink` で `LinkLocalAddressing = "no"` を指定して uplink の IPv6 も止めている。ゲストへ IPv6 を配るのは、Incus ACL を IPv4 と一元管理できる次のいずれかが使えるホストに限る。
+全ホストで IPv6 を使う。上流からゲスト用の prefix をルーティングしてもらえないため、`incusbr0` で固定 ULA を配り、NAT66 でホストの公開 IPv6 を共有する。公開ポートは IPv4 と同じ `public_ports` から転送する。TURN/LiveKit はホストの公開アドレスを広告する。
 
-- `routed-prefix`（優先）: 上流ルーターがゲスト用 prefix 全体をホストへ route する方式。Incus managed bridge に prefix を設定して RA / DHCPv6 を配り、IPv6 NAT や forward は使わない。`ip -6 address` に `/64` が見えても on-link のだけの場合があるため、prefix 全体がホストへ route されていることと追加 source address の制限を事前に確認する。
+- `routed-prefix`（利用できる場合は優先）: 上流ルーターがゲスト用 prefix 全体をホストへ route する方式。Incus managed bridge に prefix を設定して RA / DHCPv6 を配り、IPv6 NAT や forward は使わない。`public_ports` は ACL の許可だけに使う。`ip -6 address` に `/64` が見えても on-link の場合があるため、prefix 全体がホストへ route されていることと追加 source address の制限を事前に確認する。
 - `l2-bridge`: 複数 MAC と promiscuous mode がプロバイダ仕様として明示されている場合のみ（実機で動いただけでは採用しない）。上流ルーターの RA / DHCPv6 をゲストが直接受ける。
 
 IPv6 トンネルを使う場合はホストまたは外部ルーターで終端して固定 prefix を route し、OpenTofu からは `routed-prefix` として扱う。
 
 以下は採用しない。
 
-- `routed-nic`: Incus ACL 非対応のため、IPv4 と IPv6 でポリシー管理が分かれてしまう。
+- `routed` NIC: Incus 7.7 では ACL を適用できるが、公開アドレスを共有する現構成では managed bridge の NAT と forward を使う。
 - OVN: DB 喪失時に OpenTofu state・Incus DB・OVN DB の整合を直す運用コストが規模に見合わない。
-- NAT66、IPv6 network forward、プロバイダ名による OpenTofu 分岐、動的 DHCPv6 PD の静的管理。
+- プロバイダ名による OpenTofu 分岐、動的 DHCPv6 PD の静的管理。
 
-### 有効化時の設計とハードニング
+### 設計とハードニング
 
-- ホスト自身の uplink は IPv6 も静的に設定し（アドレス・prefix 長・ゲートウェイは `topology.json`）、`IPv6AcceptRA = false` を維持して RA を解析しない。リンクローカルは NDP やリンクローカルゲートウェイに必要なので有効に戻す。`l2-bridge` ではホストのアドレスを uplink ではなくブリッジ側に付ける。
-- `routed-prefix` で配る固定アドレスは `topology.json` / OpenTofu 側を正本とし、ゲストの NixOS 構成へ重複記載しない。`l2-bridge` で動的アドレスになる公開ゲストは OpenTofu 外で DDNS を管理する。
-- `public_ports` は IPv6 では forward を作らず、Incus ACL の許可だけに使う。
-- WireGuard エンドポイントの IPv6 公開と、VPN クライアントへの IPv6 配布は分けて扱う（後者は VPN 内のアドレス設計・forwarding・filtering が別に必要）。
+- uplink の IPv6 アドレス・prefix 長・ゲートウェイは `topology.json` で静的に設定する。uplink では RA と Redirect を受け入れず、NDP に必要なリンクローカルアドレスは有効にする。
+- ゲストには RA で経路を、DHCPv6 で `host_id` に対応する固定アドレスを配る。DNS は IPv4 のブリッジゲートウェイを使う。ゲスト間の制限は NIC ごとの ACL と送信元アドレスフィルタリングで両アドレス族に適用する。
+- 管理 SSH は IPv4 のまま。WireGuard の UDP エンドポイントと VPN 内の出口は IPv6 にも対応する。VPN にはブリッジと別の ULA を使い、IPv4 と同じく WireGuard ゲストと Incus ホストで二段 NAT する。
 - [RFC 9099](https://www.rfc-editor.org/rfc/rfc9099.html) を基準に、カーネルとファイアウォールの設定を確認する。
-  - 拡張ヘッダーは一律拒否せず種別ごとに扱い（[RFC 7045 §2.1](https://www.rfc-editor.org/rfc/rfc7045.html#section-2.1)）、順序・重複・不正長や Hop-by-Hop Options による負荷を制限する（RFC 9099 §2.2）。
-  - Routing Header Type 0（RH0）のみ遮断し、他の Routing Header は一括拒否しない（[RFC 5095 §4.2](https://www.rfc-editor.org/rfc/rfc5095.html#section-4.2)）。
-  - 先頭フラグメントに上位層ヘッダーまで含まないパケットを拒否する（[RFC 7112](https://www.rfc-editor.org/rfc/rfc7112.html)）。
+  - 拡張ヘッダーは一律拒否せず、解析と処理量の制限はカーネルに任せる（[RFC 7045 §2.1](https://www.rfc-editor.org/rfc/rfc7045.html#section-2.1)、[RFC 8200 §4.1](https://www.rfc-editor.org/rfc/rfc8200.html#section-4.1)）。
+  - Linux は Routing Header Type 0 を送信元経路指定として処理しないため、境界での明示遮断は必須としない。他の Routing Header は一括拒否しない（[RFC 5095 §4.2](https://www.rfc-editor.org/rfc/rfc5095.html#section-4.2)）。
+  - 上位層ヘッダーまで含まない先頭フラグメントは Linux のローカル再構成時に拒否される。ホストの転送時は破棄が任意なので、専用フィルターは設けない（[RFC 7112 §5](https://www.rfc-editor.org/rfc/rfc7112.html#section-5)）。
   - ICMPv6 は一括拒否せず、NDP・必要な RA / MLD・Packet Too Big（Path MTU Discovery 維持）を通す（[RFC 4890](https://www.rfc-editor.org/rfc/rfc4890.html)）。
