@@ -31,8 +31,6 @@ jobs:
             task: update-go
           - name: providers
             task: update-providers
-          - name: sygnal
-            task: update-sygnal
           - name: web-clients
             task: update-web-clients
     env:

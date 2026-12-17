@@ -16,12 +16,10 @@ let
   meetHost = "meet.odarah.org";
   rtcHost = "rtc.matrix.odarah.org";
   sableHost = "sable.matrix.odarah.org";
-  pushHost = "push.matrix.odarah.org";
   davHost = "dav.odarah.org";
   prosodyAddress = topology.guestAddress "prosody";
   tuwunelAddress = topology.guestAddress "tuwunel";
   rtcAddress = topology.guestAddress "rtc";
-  sygnalAddress = topology.guestAddress "sygnal";
   radicaleAddress = topology.guestAddress "radicale";
   oidcRoot = pkgs.linkFarm "oidc-root" [
     {
@@ -43,12 +41,7 @@ let
   ];
 
   webClients = import ./web-clients.nix {
-    inherit
-      pkgs
-      matrixHost
-      rtcHost
-      pushHost
-      ;
+    inherit pkgs matrixHost rtcHost;
     sable-unwrapped = pkgs.infra.sable-unwrapped;
   };
 
@@ -75,7 +68,6 @@ let
       --subst-var-by MEET_CSP "$(<${webClients.cspPolicies}/meet.csp)" \
       --subst-var-by TUWUNEL_ADDRESS ${lib.escapeShellArg tuwunelAddress} \
       --subst-var-by RTC_ADDRESS ${lib.escapeShellArg rtcAddress} \
-      --subst-var-by SYGNAL_ADDRESS ${lib.escapeShellArg sygnalAddress} \
       --subst-var-by RADICALE_ADDRESS ${lib.escapeShellArg radicaleAddress}
   '';
   caddyRuntimeConfig =
@@ -125,7 +117,6 @@ in
           ct direction reply counter accept
           ip daddr ${tuwunelAddress} tcp dport { 8008, 8081 } counter accept
           ip daddr ${rtcAddress} tcp dport 7880 counter accept
-          ip daddr ${sygnalAddress} tcp dport 5000 counter accept
           ip daddr ${radicaleAddress} tcp dport 5232 counter accept
           counter reject with icmpx type admin-prohibited
         }
@@ -226,7 +217,6 @@ in
         ${meetHost} 127.0.0.1:8447;
         ${rtcHost} 127.0.0.1:8447;
         ${sableHost} 127.0.0.1:8447;
-        ${pushHost} 127.0.0.1:8447;
         ${davHost} 127.0.0.1:8447;
         turn.odarah.org 127.0.0.1:9446;
         xmpp.odarah.org 127.0.0.1:9444;

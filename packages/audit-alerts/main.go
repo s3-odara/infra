@@ -388,7 +388,7 @@ func (a *analyzer) checkExec(f fieldMap, sub subject, exe string) {
 
 	// Match comm rather than exe so NixOS shebang wrappers (whose comm is the
 	// script basename) do not trigger. sh (eturnal/Erlang startup) and curl
-	// (tuwunel/sygnal) are excluded to avoid routine service noise.
+	// (tuwunel) are excluded to avoid routine service noise.
 	if sub.hasUID {
 		isNonrootService := (sub.isGuest() && !sub.isGuestRoot()) || (!sub.isGuest() && sub.uid > 0 && sub.isDaemon)
 		if isNonrootService && suspiciousComms[f.getDecoded("comm")] {

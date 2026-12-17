@@ -93,7 +93,7 @@ run "plan" {
         cidrhost(local.network_ipv4, 0),
         "${cidrhost(local.network_ipv4, 2)}-${cidrhost(local.network_ipv4, 9)}",
         "${cidrhost(local.network_ipv4, 12)}-${cidrhost(local.network_ipv4, 13)}",
-        cidrhost(local.network_ipv4, 17),
+        "${cidrhost(local.network_ipv4, 16)}-${cidrhost(local.network_ipv4, 17)}",
         "${cidrhost(local.network_ipv4, 19)}-${cidrhost(local.network_ipv4, -1)}",
       ]),
       false,

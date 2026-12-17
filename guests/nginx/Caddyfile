@@ -73,7 +73,7 @@
 
 :80 {
 	import access_log
-	@known host odarah.org matrix.odarah.org cinny.matrix.odarah.org element.matrix.odarah.org meet.odarah.org rtc.matrix.odarah.org sable.matrix.odarah.org push.matrix.odarah.org dav.odarah.org xmpp.odarah.org conference.xmpp.odarah.org share.xmpp.odarah.org turn.odarah.org
+	@known host odarah.org matrix.odarah.org cinny.matrix.odarah.org element.matrix.odarah.org meet.odarah.org rtc.matrix.odarah.org sable.matrix.odarah.org dav.odarah.org xmpp.odarah.org conference.xmpp.odarah.org share.xmpp.odarah.org turn.odarah.org
 	redir @known https://{host}{uri} 308
 	respond 404
 }
@@ -444,51 +444,6 @@ https://sable.matrix.odarah.org:8447 {
 				precompressed br gzip
 			}
 		}
-	}
-}
-
-https://push.matrix.odarah.org:8447 {
-	import web_https
-	import security_deny
-
-	route {
-		# The source IP comes from Nginx's PROXY protocol header.
-		@push_allowed {
-			remote_ip @TUWUNEL_ADDRESS@
-			method POST
-			path /_matrix/push/v1/notify
-		}
-		handle @push_allowed {
-			rate_limit {
-				zone sygnal_push_ip {
-					match {
-						method POST
-						path /_matrix/push/v1/notify
-					}
-					key {http.request.remote.host}
-					events 50
-					window 5s
-				}
-				zone sygnal_push_global {
-					match {
-						method POST
-						path /_matrix/push/v1/notify
-					}
-					key sygnal
-					events 100
-					window 2s
-				}
-			}
-			request_body {
-				max_size 1048576
-			}
-			reverse_proxy @SYGNAL_ADDRESS@:5000 {
-				import upstream_response_timeout 60s
-				header_up Host {http.request.host}
-				import forwarded_https
-			}
-		}
-		respond 404
 	}
 }
 

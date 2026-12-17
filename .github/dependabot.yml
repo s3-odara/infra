@@ -6,9 +6,7 @@ updates:
       interval: weekly
 
   - package-ecosystem: cargo
-    directories:
-      - /packages/matrix-bot
-      - /packages/check-sygnal-pins
+    directory: /packages/matrix-bot
     schedule:
       interval: weekly
     allow:
