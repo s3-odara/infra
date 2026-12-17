@@ -137,7 +137,7 @@ run "plan" {
         for rule in incus_network_acl.guest["rtc"].ingress :
         rule.action == "allow" && rule.protocol == "udp" && rule.destination_port == "${range.start}-${range.end}"
         ]) && anytrue([
-        for port in incus_network_forward.public.ports :
+        for port in incus_network_forward.public["ipv4"].ports :
         port.protocol == "udp" && port.target_address == local.guests.rtc.ipv4 &&
         port.listen_port == "${range.start}-${range.end}" && port.target_port == port.listen_port
       ])
@@ -162,17 +162,18 @@ run "plan" {
   }
 
   assert {
-    condition = (
-      incus_network_forward.public_ipv6.listen_address == local.public_ipv6 &&
+    condition = alltrue([
+      for family, address in { ipv4 = local.public_ipv4, ipv6 = local.public_ipv6 } :
+      incus_network_forward.public[family].listen_address == address &&
       toset([
-        for port in incus_network_forward.public_ipv6.ports :
+        for port in incus_network_forward.public[family].ports :
         "${port.description}:${port.protocol}:${port.listen_port}:${port.target_address}:${port.target_port}"
         ]) == toset([
         for port in local.public_ports :
-        "${port.guest}:${port.protocol}:${port.port}:${local.guests[port.guest].ipv6}:${port.port}"
+        "${port.guest}:${port.protocol}:${port.port}:${local.guests[port.guest][family]}:${port.port}"
       ])
-    )
-    error_message = "IPv6 forwards must listen on the public IPv6 and match the existing public ports."
+    ])
+    error_message = "Both address families must forward the same public ports to the corresponding guest addresses."
   }
 
   assert {
