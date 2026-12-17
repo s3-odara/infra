@@ -12,11 +12,12 @@ let
   eturnal = pkgs.infra.eturnal;
   settingsFormat = pkgs.formats.yaml { };
   privateAddress = topology.guestAddress "rtc";
+  privateAddressIPv6 = topology.guestAddressIPv6 "rtc";
   inherit (topology.guests.rtc.public_udp_port_ranges) relay;
   host = topology.hosts.${hostName};
   listenAddresses = [
     privateAddress
-    (topology.guestAddressIPv6 "rtc")
+    privateAddressIPv6
   ];
   turnHost = certificates.profiles.rtc.domain;
   credentialsDirectory = "/run/credentials/eturnal.service";
@@ -52,8 +53,11 @@ let
       relay_min_port = relay.start;
       relay_max_port = relay.end;
       blacklist_peers = [ "recommended" ];
-      # The eturnal UID egress policy limits this peer to LiveKit media ports.
-      whitelist_peers = [ "${privateAddress}/32" ];
+      # The eturnal UID egress policy limits these peers to LiveKit media ports.
+      whitelist_peers = [
+        "${privateAddress}/32"
+        "${privateAddressIPv6}/128"
+      ];
       strict_expiry = false;
       log_dir = "stdout";
     };

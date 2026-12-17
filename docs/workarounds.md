@@ -96,8 +96,8 @@
 
 - **箇所**: `guests/rtc/configuration.nix`, `guests/rtc/eturnal.nix`, `topology.json`
 - **理由**: TURN/TLS 443 の接続と中継ポートの確保は成功するが、eturnal が LiveKit の公開 ICE 候補へ送る UDP は同じ `rtc` ゲストに DNAT される。bridge conntrack が hairpin SNAT より先にフローを確定するため、送信元がゲスト自身の IP のまま戻り、ICE 疎通に失敗する。
-- **対応**: LiveKit は公開候補に加えて内部候補を広告する。eturnal の peer 例外は `rtc` 自身の IPv4 `/32` のみとし、UID 別 egress で同一ゲスト内の relay → media UDP 中継に限定する。この経路は `lo` を通るため、Incus ACL では `rtc` の自己宛て egress を許可しない。
-- **撤去条件**: 上流修正を適用し、公開 IP への折り返しに必要な `rtc` の自己宛て egress 許可（`8caa691` 相当）を復元する。内部候補の広告・TURN の `/32` 例外・追加の UID 別 egress 許可を外しても、TURN/TLS 443 固定の通話で双方向メディアが通ることを確認できたとき。
+- **対応**: LiveKit は公開候補に加えて内部候補を広告する。eturnal の peer 例外は `rtc` 自身の IPv4 `/32` と IPv6 `/128` のみとし、UID 別 egress で同一ゲスト内の relay → media UDP 中継に限定する。この経路は `lo` を通るため、Incus ACL では `rtc` の自己宛て egress を許可しない。
+- **撤去条件**: 上流修正を適用し、公開 IP への折り返しに必要な `rtc` の自己宛て egress 許可（`8caa691` 相当）を復元する。内部候補の広告・TURN の `/32` と `/128` の例外・追加の UID 別 egress 許可を外しても、TURN/TLS 443 固定の通話で IPv4 と IPv6 の各中継経路で双方向メディアが通ることを確認できたとき。
 
 ### Incus bridge 生成後に journal receiver を起動する
 
