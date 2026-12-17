@@ -12,8 +12,8 @@ locals {
 
   # Incus evaluates network ACL rules by action precedence (drop > reject > allow),
   # so a broad drop cannot be overridden by a narrower allow in the same ACL.
-  # Compute the exact complement ranges of allowed bridge host IDs (gateway .1
-  # plus inferred and declared egress peers) across the /24 bridge automatically.
+  # Both bridge prefixes use the same allowed host IDs: the gateway (ID 1)
+  # plus inferred and declared egress peers.
   guest_allowed_bridge_ids = {
     for name, guest in local.guests : name => [
       for s in sort(distinct([
@@ -28,38 +28,36 @@ locals {
     ]
   }
 
-  guest_bridge_denied_egress = {
+  # Compute the gaps once for both bridge prefixes. The end of -1 means
+  # the last address of whichever prefix is rendered.
+  guest_bridge_denied_intervals = {
     for name, allowed_ids in local.guest_allowed_bridge_ids : name => [
-      for idx in range(length(allowed_ids) + 1) : (
-        (idx == 0 ? 0 : allowed_ids[idx - 1] + 1) == (idx == length(allowed_ids) ? 255 : allowed_ids[idx] - 1)
-        ? cidrhost(local.network_ipv4, idx == 0 ? 0 : allowed_ids[idx - 1] + 1)
-        : "${cidrhost(local.network_ipv4, idx == 0 ? 0 : allowed_ids[idx - 1] + 1)}-${cidrhost(local.network_ipv4, idx == length(allowed_ids) ? 255 : allowed_ids[idx] - 1)}"
-      )
-      if(idx == 0 ? 0 : allowed_ids[idx - 1] + 1) <= (idx == length(allowed_ids) ? 255 : allowed_ids[idx] - 1)
+      for idx, last in concat([for id in allowed_ids : id - 1], [-1]) : {
+        first = idx == 0 ? 0 : allowed_ids[idx - 1] + 1
+        last  = last
+      } if last == -1 || (idx == 0 ? 0 : allowed_ids[idx - 1] + 1) <= last
     ]
   }
+
+  guest_bridge_denied_egress = {
+    for name, intervals in local.guest_bridge_denied_intervals : name => {
+      for family, network in { ipv4 = local.network_ipv4, ipv6 = local.network_ipv6 } : family => [
+        for interval in intervals : join("-", distinct([
+          cidrhost(network, interval.first),
+          cidrhost(network, interval.last),
+        ]))
+      ]
+    }
+  }
+
   # Exclude the local /64 from fc00::/7 by taking the opposite child at
-  # each prefix bit. Within the /64, leave only the same peers as on IPv4.
+  # each prefix bit.
   other_ula = [
     for length in range(7, 64) : cidrsubnet(
       "${cidrhost(local.network_ipv6, 1)}/${length}", 1,
       cidrcontains(cidrsubnet("${cidrhost(local.network_ipv6, 1)}/${length}", 1, 0), cidrhost(local.network_ipv6, 1)) ? 1 : 0
     )
   ]
-  guest_bridge_denied_egress_ipv6 = {
-    for name, allowed_ids in local.guest_allowed_bridge_ids : name => concat(
-      [cidrhost(local.network_ipv6, 0)],
-      [
-        for idx in range(length(allowed_ids) - 1) : (
-          allowed_ids[idx] + 1 == allowed_ids[idx + 1] - 1
-          ? cidrhost(local.network_ipv6, allowed_ids[idx] + 1)
-          : "${cidrhost(local.network_ipv6, allowed_ids[idx] + 1)}-${cidrhost(local.network_ipv6, allowed_ids[idx + 1] - 1)}"
-        )
-        if allowed_ids[idx] + 1 < allowed_ids[idx + 1]
-      ],
-      ["${cidrhost(local.network_ipv6, allowed_ids[length(allowed_ids) - 1] + 1)}-${cidrhost(local.network_ipv6, -1)}"],
-    )
-  }
   non_public_ipv6   = jsondecode(file("${path.module}/../non-public-ipv6.json"))
   non_public_ipv4   = jsondecode(file("${path.module}/../non-public-ipv4.json"))
   bridge_octets     = [for o in split(".", split("/", local.network_ipv4)[0]) : tonumber(o)]
@@ -138,11 +136,11 @@ resource "incus_network_acl" "guest" {
     [
       for destination in distinct(concat(
         local.common_denied_egress,
-        local.guest_bridge_denied_egress[each.key],
+        local.guest_bridge_denied_egress[each.key].ipv4,
         local.non_public_ipv6,
         [
           join(",", local.other_ula),
-          join(",", local.guest_bridge_denied_egress_ipv6[each.key]),
+          join(",", local.guest_bridge_denied_egress[each.key].ipv6),
         ],
         )) : {
         action      = "drop"
