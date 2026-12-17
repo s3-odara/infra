@@ -7,6 +7,7 @@
 }:
 
 let
+  incusBridge = "incusbr0";
   maintenanceSchedule = import ../maintenance-schedule.nix;
   systemdHardening = import ../systemd-hardening.nix;
 in
@@ -46,9 +47,20 @@ in
           }
         '';
       };
+      # Bridged DHCPv6 multicast can reach the host input chain as ct invalid.
+      # Priority -300 runs before bridge conntrack at -200.
+      tables."incus-dhcpv6-notrack" = {
+        family = "bridge";
+        content = ''
+          chain pre {
+            type filter hook prerouting priority -300; policy accept;
+            meta ibrname "${incusBridge}" ip6 saddr fe80::/10 ip6 daddr ff02::1:2 udp sport 546 udp dport 547 counter notrack
+          }
+        '';
+      };
     };
     # Allow guests to reach the DHCP/DNS service on the managed Incus bridge.
-    firewall.interfaces.incusbr0 = {
+    firewall.interfaces.${incusBridge} = {
       allowedTCPPorts = [ 53 ];
       allowedUDPPorts = [
         53
