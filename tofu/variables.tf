@@ -20,11 +20,18 @@ locals {
       {
         image                = local.default_image
         ipv4                 = cidrhost(local.network_ipv4, guest.host_id)
-        public_ports         = []
         private_ports        = []
         allowed_egress_peers = []
       },
       guest,
+      {
+        public_ports = concat(try(guest.public_ports, []), [
+          for range in values(try(guest.public_udp_port_ranges, {})) : {
+            protocol = "udp"
+            port     = "${range.start}-${range.end}"
+          }
+        ])
+      },
     )
   }
 

@@ -122,10 +122,12 @@
         { "protocol": "udp", "port": "3478" },
         { "protocol": "tcp", "port": "3478" },
         { "protocol": "tcp", "port": "5349" },
-        { "protocol": "tcp", "port": "7881" },
-        { "protocol": "udp", "port": "49160-49200" },
-        { "protocol": "udp", "port": "50100-50200" }
+        { "protocol": "tcp", "port": "7881" }
       ],
+      "public_udp_port_ranges": {
+        "relay": { "start": 49160, "end": 49200 },
+        "media": { "start": 50100, "end": 50200 }
+      },
       "private_ports": [
         { "protocol": "tcp", "port": "80", "source": "nginx" },
         { "protocol": "tcp", "port": "7880", "source": "nginx" },
