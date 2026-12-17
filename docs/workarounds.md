@@ -92,6 +92,13 @@
 - **対応**: 空 ACL を `null` にし、egress 拒否は `drop` にする。
 - **撤去条件**: provider が空配列を保持し、bridge ACL で `reject` を使えるようになったとき。
 
+### Incus ACL で IPv4-mapped IPv6 の拒否に包含プレフィックスを使う
+
+- **箇所**: `tofu/acls.tf`
+- **理由**: Incus 7.7 の ACL のアドレス族判定は IPv4-mapped IPv6 の `::ffff:0:0/96` を IPv4 に誤分類する。この構成のブリッジ NIC では無効な `ip daddr` の /96 ルールが生成され、実機で ACL を更新できない。
+- **対応**: Incus ACL に渡すときだけ、元の範囲をすべて含む `::fffe:0:0/95` に置き換え、プロトコルを限定せず拒否する。ゲスト自身の nftables では元の /96 を使い続ける。
+- **撤去条件**: 修正版の Incus が元の /96 を `ip6 daddr` として生成し、その範囲を指定した実機の ACL 更新が成功すると確認できたとき。OpenTofu のモック plan 成功だけでは撤去しない。
+
 ### eturnal から LiveKit への TURN 中継で Incus の自己折り返しを避ける
 
 - **箇所**: `guests/rtc/configuration.nix`, `guests/rtc/eturnal.nix`, `topology.json`
