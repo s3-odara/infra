@@ -17,6 +17,7 @@ odarah.org. 3600 IN A 15.235.184.173
 odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 odarah.org. 3600 IN HTTPS 1 . alpn="h2"
 ns.odarah.org. 3600 IN A 15.235.184.173
+ns.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 matrix.odarah.org. 3600 IN A 15.235.184.173
 matrix.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 matrix.odarah.org. 3600 IN HTTPS 1 . alpn="h2"
