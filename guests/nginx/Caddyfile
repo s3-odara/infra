@@ -73,7 +73,7 @@
 
 :80 {
 	import access_log
-	@known host odarah.org matrix.odarah.org cinny.matrix.odarah.org element.matrix.odarah.org meet.odarah.org rtc.matrix.odarah.org sable.matrix.odarah.org dav.odarah.org xmpp.odarah.org conference.xmpp.odarah.org share.xmpp.odarah.org turn.odarah.org
+	@known host @REDIRECT_HOSTS@
 	redir @known https://{host}{uri} 308
 	respond 404
 }
