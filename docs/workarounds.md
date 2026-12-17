@@ -99,6 +99,14 @@
 - **対応**: Incus ACL に渡すときだけ、元の範囲をすべて含む `::fffe:0:0/95` に置き換え、プロトコルを限定せず拒否する。ゲスト自身の nftables では元の /96 を使い続ける。
 - **撤去条件**: 修正版の Incus が元の /96 を `ip6 daddr` として生成し、その範囲を指定した実機の ACL 更新が成功すると確認できたとき。OpenTofu のモック plan 成功だけでは撤去しない。
 
+### Incus の DHCPv6 マルチキャスト要求を conntrack の対象外にする
+
+- **箇所**: `modules/host/default.nix`
+- **理由**: `incusbr0` からホストに届く DHCPv6 Solicit が `ct state invalid` と判定され、NixOS firewall の UDP 547 許可に到達する前に破棄される。dnsmasq が待ち受けていても、ゲストは固定 ULA を取得できない。
+- **原因候補**: [netdev の議論](https://lists.openwall.net/netdev/2025/08/14/177)では、ICMPv6 の別事例で `bridge-nf-call-ip6tables` と bridge conntrack の併用が非互換と指摘されている。[Incus フォーラムの DHCPv6 更新不良](https://discuss.linuxcontainers.org/t/enabling-security-ipv6-filtering-causes-the-host-to-stop-responding-to-dhcpv6-renew-requests/24805)も関連事例だが、いずれも今回の Solicit 破棄と同じ原因かは未確認。
+- **対応**: bridge conntrack より前に、`incusbr0` 配下からの `fe80::/10 → ff02::1:2` の UDP `546 → 547` だけを `notrack` にする。既存の受信許可と `invalid` の拒否は変更しない。
+- **撤去条件**: 上流修正後、この規則を外しても、ゲストの起動時の DHCPv6 アドレス取得とリース更新がどちらも成功すると実機で確認できたとき。
+
 ### eturnal から LiveKit への TURN 中継で Incus の自己折り返しを避ける
 
 - **箇所**: `guests/rtc/configuration.nix`, `guests/rtc/eturnal.nix`, `topology.json`
