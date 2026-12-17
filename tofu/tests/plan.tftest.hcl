@@ -102,6 +102,14 @@ run "plan" {
   }
 
   assert {
+    condition = !contains(keys(local.guests), "rtc") || try(
+      !contains(local.guest_allowed_bridge_ids["rtc"], local.guests.rtc.host_id),
+      false,
+    )
+    error_message = "RTC relay traffic stays inside the guest and must not require a self-hairpin ACL exception."
+  }
+
+  assert {
     condition = !contains(keys(local.guests), "rtc") || try(alltrue([
       for range in [
         local.guests.rtc.public_udp_port_ranges.relay,
