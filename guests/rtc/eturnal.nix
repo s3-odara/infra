@@ -47,6 +47,8 @@ let
       relay_min_port = 49160;
       relay_max_port = 49200;
       blacklist_peers = [ "recommended" ];
+      # The eturnal UID egress policy limits this peer to LiveKit media ports.
+      whitelist_peers = [ "${privateAddress}/32" ];
       strict_expiry = false;
       log_dir = "stdout";
     };

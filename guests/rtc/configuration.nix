@@ -29,6 +29,8 @@ in
       extraRules = [
         # Allow eturnalctl reload/stop over the local Erlang distribution port.
         "ip daddr 127.0.0.1 tcp dport { 3470, 4369 } counter accept"
+        # Relay directly to LiveKit within this guest, without host hairpin NAT.
+        ''oifname "lo" ip daddr ${privateAddress} udp sport 49160-49200 udp dport 50100-50200 counter accept''
       ];
     };
   };
@@ -54,6 +56,8 @@ in
         port_range_end = 50200;
         use_external_ip = true;
         external_ip_only = true;
+        # Keep the mapped public candidate and add the LAN candidate for local TURN.
+        advertise_internal_ip = true;
         enable_loopback_candidate = false;
         turn_servers = [
           {
