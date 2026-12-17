@@ -120,7 +120,7 @@
     {
       formatter.x86_64-linux = pkgs.nixfmt;
       checks.x86_64-linux = {
-        inherit (pkgs.infra) audit-alerts check-sygnal-pins nix-store-dedup;
+        inherit (pkgs.infra) audit-alerts nix-store-dedup;
       };
 
       packages.x86_64-linux = {
@@ -128,7 +128,6 @@
           age
           curl
           gh
-          gnupg
           go
           jq
           mkpasswd
@@ -140,11 +139,9 @@
           ;
         inherit (pkgs.infra)
           audit-alerts
-          check-sygnal-pins
           eturnal
           matrix-bot
           nix-store-dedup
-          sygnal
           web-client-html
           ;
         kexec-installer = kexecInstaller;

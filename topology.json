@@ -12,7 +12,6 @@
         "prosody",
         "radicale",
         "rtc",
-        "sygnal",
         "tuwunel",
         "wireguard"
       ]
@@ -27,7 +26,6 @@
         "prosody",
         "radicale",
         "rtc",
-        "sygnal",
         "tuwunel"
       ]
     },
@@ -41,7 +39,6 @@
         "prosody",
         "radicale",
         "rtc",
-        "sygnal",
         "tuwunel"
       ]
     }
@@ -101,17 +98,6 @@
         { "protocol": "tcp", "port": "8008", "source": "nginx" },
         { "protocol": "tcp", "port": "8008", "source": "rtc" },
         { "protocol": "tcp", "port": "8081", "source": "nginx" }
-      ],
-      "allowed_egress_peers": ["nginx"]
-    },
-    "sygnal": {
-      "host_id": 16,
-      "cpu_allowance": "25%",
-      "memory": "1GiB",
-      "disk_size": "5GiB",
-      "public_ports": [],
-      "private_ports": [
-        { "protocol": "tcp", "port": "5000", "source": "nginx" }
       ],
       "allowed_egress_peers": ["nginx"]
     },

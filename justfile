@@ -31,7 +31,6 @@ help topic="":
       update-eturnal          Update eturnal and its locked dependencies
       update-go               Update Go module dependencies and Nix vendor hashes
       update-providers        Update OpenTofu provider locks
-      update-sygnal           Update Sygnal
       update-web-clients      Update Sable
       update-flake            Update flake inputs and generated files
 
@@ -177,15 +176,6 @@ update-providers:
         tofu -chdir="$dir" init -backend=false -upgrade
       done
     '
-
-# Sygnalの署名付きreleaseとupstream lock由来のpinを照合・更新する
-update-sygnal:
-    nix shell \
-      "git+file://{{ repo_root }}#gh" \
-      "git+file://{{ repo_root }}#gnupg" \
-      "git+file://{{ repo_root }}#jq" \
-      "git+file://{{ repo_root }}#check-sygnal-pins" \
-      -c ./scripts/update-sygnal.sh
 
 # Sableの安定releaseへ上流flakeを更新し、配信用サイトまでbuildする
 update-web-clients:

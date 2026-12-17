@@ -3,11 +3,9 @@
   sable-unwrapped,
   matrixHost,
   rtcHost,
-  pushHost,
 }:
 
 let
-  pushClientConfig = builtins.fromJSON (builtins.readFile ../../packages/sygnal/client-config.json);
   webClientHtml = pkgs.callPackage ../../packages/web-client-html/package.nix { };
   meetWebUncompressed = pkgs.callPackage ../../packages/meet-web/package.nix { };
 
@@ -149,11 +147,6 @@ let
       "allowCustomHomeservers": false,
       "disableAccountSwitcher": false,
       "hideUsernamePasswordFields": false,
-      "pushNotificationDetails": {
-        "pushNotifyUrl": "https://${pushHost}/_matrix/push/v1/notify",
-        "vapidPublicKey": "${pushClientConfig.vapidPublicKey}",
-        "webPushAppID": "${pushClientConfig.webPushAppID}"
-      },
       "featuredCommunities": { "servers": [] }
     }
     JSON

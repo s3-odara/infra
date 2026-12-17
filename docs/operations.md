@@ -113,7 +113,6 @@ incus exec tuwunel -- systemctl start matrix-bot.service
 ## 更新スクリプトの注意点
 
 - Sable / Cinny（`just update-web-clients`）: Sable は上流の安定版リリースのみを追う（`flake.nix` の `sable-next`）。Cinny を更新するときは `guests/nginx/web-clients.nix` の drag-style パッチ対象 bundle パスと SHA-256 を確認する。
-- Sygnal（`just update-sygnal`）: 更新時は上流の Python バージョンと `packages/sygnal/package.nix` の固定依存がまだ必要か確認する。
 
 ## ログ収集（`just collect-logs`）
 

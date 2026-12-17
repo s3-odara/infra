@@ -54,6 +54,5 @@ just manage-secrets --target me@<HOST> restore <GUEST|host>
 | `prosody` | `turn_external_secret` | `rtc` と共有 |
 | `rtc` | `turn_external_secret`, `livekit_api_secret` | `livekit_api_secret` は `tuwunel` と共有 |
 | `tuwunel` | `turn_external_secret`, `livekit_api_secret`, `matrix_bot_device_id`, `matrix_bot_access_token`, `matrix_bot_control_room_id`, `tuwunel_admin_access_token` | `matrix_bot_access_token` は非管理者、`tuwunel_admin_access_token` は管理 API 専用 |
-| `sygnal` | `vapid_private_key` | PEM 形式（複数行） |
 | `radicale` | `radicale_htpasswd` | `USER:<bcrypt ハッシュ>` |
 | `wireguard` | なし | `infra.guest.secrets.enable = false` |

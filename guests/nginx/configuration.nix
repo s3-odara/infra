@@ -9,19 +9,27 @@ let
   certificates = import ../../modules/certificates.nix { inherit lib; };
   topology = import ../../modules/topology.nix;
   systemdHardening = (import ../../modules/systemd-hardening.nix).service;
-  odarahHost = "odarah.org";
   matrixHost = "matrix.odarah.org";
-  cinnyHost = "cinny.matrix.odarah.org";
-  elementHost = "element.matrix.odarah.org";
-  meetHost = "meet.odarah.org";
   rtcHost = "rtc.matrix.odarah.org";
-  sableHost = "sable.matrix.odarah.org";
-  pushHost = "push.matrix.odarah.org";
-  davHost = "dav.odarah.org";
+  webHosts = [
+    "odarah.org"
+    matrixHost
+    "cinny.matrix.odarah.org"
+    "element.matrix.odarah.org"
+    "meet.odarah.org"
+    rtcHost
+    "sable.matrix.odarah.org"
+    "dav.odarah.org"
+  ];
+  prosodyHosts = [
+    "xmpp.odarah.org"
+    "conference.xmpp.odarah.org"
+    "share.xmpp.odarah.org"
+  ];
+  redirectHosts = lib.concatStringsSep " " (webHosts ++ prosodyHosts);
   prosodyAddress = topology.guestAddress "prosody";
   tuwunelAddress = topology.guestAddress "tuwunel";
   rtcAddress = topology.guestAddress "rtc";
-  sygnalAddress = topology.guestAddress "sygnal";
   radicaleAddress = topology.guestAddress "radicale";
   oidcRoot = pkgs.linkFarm "oidc-root" [
     {
@@ -43,12 +51,7 @@ let
   ];
 
   webClients = import ./web-clients.nix {
-    inherit
-      pkgs
-      matrixHost
-      rtcHost
-      pushHost
-      ;
+    inherit pkgs matrixHost rtcHost;
     sable-unwrapped = pkgs.infra.sable-unwrapped;
   };
 
@@ -59,6 +62,7 @@ let
 
   caddyConfig = pkgs.runCommand "nginx-Caddyfile" { } ''
     substitute ${./Caddyfile} "$out" \
+      --subst-var-by REDIRECT_HOSTS ${lib.escapeShellArg redirectHosts} \
       --subst-var-by ODARAH_LANDING_ROOT ${lib.escapeShellArg (toString odarahLandingRoot)} \
       --subst-var-by MATRIX_LANDING_ROOT ${lib.escapeShellArg (toString matrixLandingRoot)} \
       --subst-var-by MEET_ROOT ${lib.escapeShellArg (toString webClients.meet)} \
@@ -75,7 +79,6 @@ let
       --subst-var-by MEET_CSP "$(<${webClients.cspPolicies}/meet.csp)" \
       --subst-var-by TUWUNEL_ADDRESS ${lib.escapeShellArg tuwunelAddress} \
       --subst-var-by RTC_ADDRESS ${lib.escapeShellArg rtcAddress} \
-      --subst-var-by SYGNAL_ADDRESS ${lib.escapeShellArg sygnalAddress} \
       --subst-var-by RADICALE_ADDRESS ${lib.escapeShellArg radicaleAddress}
   '';
   caddyRuntimeConfig =
@@ -125,7 +128,6 @@ in
           ct direction reply counter accept
           ip daddr ${tuwunelAddress} tcp dport { 8008, 8081 } counter accept
           ip daddr ${rtcAddress} tcp dport 7880 counter accept
-          ip daddr ${sygnalAddress} tcp dport 5000 counter accept
           ip daddr ${radicaleAddress} tcp dport 5232 counter accept
           counter reject with icmpx type admin-prohibited
         }
@@ -219,19 +221,9 @@ in
       set_real_ip_from 127.0.0.1;
 
       map $ssl_preread_server_name $tls_dispatch {
-        ${odarahHost} 127.0.0.1:8447;
-        ${matrixHost} 127.0.0.1:8447;
-        ${cinnyHost} 127.0.0.1:8447;
-        ${elementHost} 127.0.0.1:8447;
-        ${meetHost} 127.0.0.1:8447;
-        ${rtcHost} 127.0.0.1:8447;
-        ${sableHost} 127.0.0.1:8447;
-        ${pushHost} 127.0.0.1:8447;
-        ${davHost} 127.0.0.1:8447;
+        ${lib.concatMapStringsSep "\n        " (host: "${host} 127.0.0.1:8447;") webHosts}
+        ${lib.concatMapStringsSep "\n        " (host: "${host} 127.0.0.1:9444;") prosodyHosts}
         turn.odarah.org 127.0.0.1:9446;
-        xmpp.odarah.org 127.0.0.1:9444;
-        conference.xmpp.odarah.org 127.0.0.1:9444;
-        share.xmpp.odarah.org 127.0.0.1:9444;
         default 127.0.0.1:9445;
       }
 

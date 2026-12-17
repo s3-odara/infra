@@ -18,27 +18,6 @@
 - **対応**: v2.1.1 のタグ・コミットと上流の依存を固定し、`tuwunel` ゲストだけで上流のパッケージを使う。上流キャッシュや信頼鍵は追加せず、既存 CI でビルドする。Fenix は同梱の manifest を読むため、評価用 Rust manifest の個別配布は追加しない。
 - **撤去条件**: nixpkgs が 2.1.1 以降を提供し、OIDC・LiveKit・Web Push を確認できたとき。
 
-### 既存の HTTP pusher が移行を終えるまで Sygnal を運用する
-
-- **箇所**: `guests/sygnal/`, `packages/sygnal/`, `guests/nginx/`
-- **理由**: Tuwunel 2.1.1 は MSC4174 に対応するが、既存の HTTP pusher は自動では切り替わらない。
-- **対応**: Sygnal を残したまま Sable で直送を登録し、テスト push とブラウザを閉じた状態での実通知を確認してから旧登録を削除する。
-- **撤去条件**: 直送での Web Push を確認し、`push.matrix.odarah.org` を使う登録がなくなったとき。
-
-### Sygnal の Python 依存をローカル定義・バージョン固定・制約緩和する
-
-- **箇所**: `packages/sygnal/package.nix`, `packages/sygnal/pins.json`
-- **理由**: nixpkgs に `opentracing` と `jaeger-client` がなく、`pywebpush 2.3` と Twisted 26 は Web Push を壊す。また上流 `pyproject.toml` の上限（`aioapns <4.0`, `prometheus_client <0.8`）が nixpkgs の版と合わない。
-- **対応**: 欠落依存をローカル定義し、`pywebpush`・`Twisted` を pin し、`pyproject.toml` の上限を緩和する。
-- **撤去条件**: nixpkgs または上流で依存関係が解決し、Web Push 配信を確認できたとき。
-
-### Sygnal の期限切れ署名鍵証明書を限定的に許容する
-
-- **箇所**: `scripts/update-sygnal.sh`
-- **理由**: Sygnal v0.17.0 の署名 subkey が期限切れで更新証明書がない。
-- **対応**: pinned key の期限切れ notice のみ許容し、期限切れ署名・失効鍵・fingerprint 不一致は拒否する。
-- **撤去条件**: 上流が有効な署名または更新証明書を提供したとき。
-
 ### Tuwunel の remote media を 7 日で削除する
 
 - **箇所**: `guests/tuwunel/configuration.nix`
@@ -165,13 +144,6 @@
 - **理由**: `kernel.yama.ptrace_scope=3` では LXCFS が動作しない。
 - **対応**: `2` に留める。
 - **撤去条件**: LXCFS が scope 3 で動作するか、LXCFS を使わなくなったとき。
-
-### Sygnal で `MemoryDenyWriteExecute` を無効にする
-
-- **箇所**: `guests/sygnal/configuration.nix`
-- **理由**: Python CFFI が実行可能メモリを必要とし、`MemoryDenyWriteExecute=true` では起動できない。
-- **対応**: `sygnal.service` のみ設定しない。
-- **撤去条件**: Sygnal の依存が実行可能メモリを必要としなくなったとき。
 
 ### Incus ゲストの `console-getty` を無効化する
 
