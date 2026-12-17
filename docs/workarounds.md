@@ -11,12 +11,19 @@
 - **対応**: Community Module の `csi_battery_saver`・`csi_muc_priorities`・`track_muc_joins` を導入する。
 - **撤去条件**: Prosody 14 で `csi_simple` へ切り替えられたとき。
 
-### Tuwunel が MSC4174 を実装するまで Sygnal を運用する
+### Tuwunel 2.1.1 を上流 flake からビルドする
+
+- **箇所**: `flake.nix`, `flake.lock`
+- **理由**: 固定中の nixpkgs の `matrix-tuwunel` は 2.1.0 で、MSC4174 に未対応。
+- **対応**: v2.1.1 のタグ・コミットと上流の依存を固定し、`tuwunel` ゲストだけで上流のパッケージを使う。上流キャッシュや信頼鍵は追加せず、既存 CI でビルドする。Fenix は同梱の manifest を読むため、評価用 Rust manifest の個別配布は追加しない。
+- **撤去条件**: nixpkgs が 2.1.1 以降を提供し、OIDC・LiveKit・Web Push を確認できたとき。
+
+### 既存の HTTP pusher が移行を終えるまで Sygnal を運用する
 
 - **箇所**: `guests/sygnal/`, `packages/sygnal/`, `guests/nginx/`
-- **理由**: 現行の Tuwunel 単体では MSC4174 による Web Push 配信を完結できない。
-- **対応**: 独立した Sygnal ゲストを Push Gateway として運用する。
-- **撤去条件**: Tuwunel が MSC4174 を実装し、Sygnal なしで Web Push できたとき。
+- **理由**: Tuwunel 2.1.1 は MSC4174 に対応するが、既存の HTTP pusher は自動では切り替わらない。
+- **対応**: Sygnal を残したまま Sable で直送を登録し、テスト push とブラウザを閉じた状態での実通知を確認してから旧登録を削除する。
+- **撤去条件**: 直送での Web Push を確認し、`push.matrix.odarah.org` を使う登録がなくなったとき。
 
 ### Sygnal の Python 依存をローカル定義・バージョン固定・制約緩和する
 
