@@ -49,14 +49,19 @@ run "plan" {
   }
 
   assert {
-    condition = alltrue([
-      for name in ["knot", "radicale"] :
-      !contains(keys(local.guests), name) || contains([
-        for rule in incus_network_acl.guest[name].egress :
-        rule.destination if rule.action == "drop"
-      ], "${cidrhost(local.network_ipv4, 2)}-${cidrhost(local.network_ipv4, -1)}")
-    ])
-    error_message = "Isolated guests must not initiate connections to other bridge guests."
+    condition = alltrue(flatten([
+      for name in ["knot", "radicale"] : [
+        for network in [local.network_ipv4, local.network_ipv6] :
+        length(setsubtract(toset([
+          cidrhost(network, 0),
+          "${cidrhost(network, 2)}-${cidrhost(network, -1)}",
+          ]), toset(flatten([
+            for rule in incus_network_acl.guest[name].egress : split(",", rule.destination)
+            if rule.action == "drop" && rule.state == "enabled" && contains([null, ""], rule.protocol)
+        ])))) == 0
+      ] if contains(keys(local.guests), name)
+    ]))
+    error_message = "Isolated guests must not initiate connections to other bridge guests over IPv4 or IPv6."
   }
 
   assert {
@@ -79,7 +84,10 @@ run "plan" {
         rule.action == "allow" &&
         rule.protocol == "tcp" &&
         rule.destination_port == "5232" &&
-        rule.source == "${local.guests.nginx.ipv4}/32"
+        toset(split(",", rule.source)) == toset([
+          "${local.guests.nginx.ipv4}/32",
+          "${local.guests.nginx.ipv6}/128",
+        ])
       ]),
       false,
     )
@@ -87,18 +95,28 @@ run "plan" {
   }
 
   assert {
+    # Compare both families against the same host-ID ranges in the planned ACL.
+    # In particular, hosts 17 and 19 are denied but Radicale at 18 is not.
     condition = !contains(keys(local.guests), "radicale") || try(
-      local.guests.radicale.ipv4 == cidrhost(local.network_ipv4, 18) &&
-      toset(local.guest_bridge_denied_egress["nginx"]) == toset([
-        cidrhost(local.network_ipv4, 0),
-        "${cidrhost(local.network_ipv4, 2)}-${cidrhost(local.network_ipv4, 9)}",
-        "${cidrhost(local.network_ipv4, 12)}-${cidrhost(local.network_ipv4, 13)}",
-        "${cidrhost(local.network_ipv4, 16)}-${cidrhost(local.network_ipv4, 17)}",
-        "${cidrhost(local.network_ipv4, 19)}-${cidrhost(local.network_ipv4, -1)}",
+      local.guests.radicale.ipv4 == cidrhost(local.network_ipv4, 18) && alltrue([
+        for network in [local.network_ipv4, local.network_ipv6] :
+        toset(flatten([
+          for rule in incus_network_acl.guest["nginx"].egress : [
+            for destination in split(",", rule.destination) : destination
+            if !strcontains(destination, "/") && (
+              network == local.network_ipv6 ? strcontains(destination, ":") : anytrue([
+                for endpoint in split("-", destination) : try(cidrcontains(network, endpoint), false)
+              ])
+            )
+          ] if rule.action == "drop" && rule.state == "enabled"
+          ])) == toset([
+          for bounds in [[0, 0], [2, 9], [12, 13], [16, 17], [19, -1]] :
+          bounds[0] == bounds[1] ? cidrhost(network, bounds[0]) : "${cidrhost(network, bounds[0])}-${cidrhost(network, bounds[1])}"
+        ])
       ]),
       false,
     )
-    error_message = "Radicale must use .18 and nginx must not block its backend."
+    error_message = "nginx must drop the bridge complement and leave permitted peers such as Radicale reachable over IPv4 and IPv6."
   }
 
   assert {
@@ -132,6 +150,95 @@ run "plan" {
       for guest in values(local.guests) : guest.ipv4
     ])) == length(local.guests)
     error_message = "Guest IP addresses must be unique."
+  }
+
+  assert {
+    condition = (
+      incus_network.incusbr0.config["ipv6.address"] == local.network_ipv6 &&
+      incus_network.incusbr0.config["ipv6.nat"] == "true" &&
+      incus_network.incusbr0.config["ipv6.dhcp.stateful"] == "true"
+    )
+    error_message = "Every host must configure NAT and stateful DHCPv6 on the guest bridge."
+  }
+
+  assert {
+    condition = (
+      incus_network_forward.public_ipv6.listen_address == local.public_ipv6 &&
+      toset([
+        for port in incus_network_forward.public_ipv6.ports :
+        "${port.description}:${port.protocol}:${port.listen_port}:${port.target_address}:${port.target_port}"
+        ]) == toset([
+        for port in local.public_ports :
+        "${port.guest}:${port.protocol}:${port.port}:${local.guests[port.guest].ipv6}:${port.port}"
+      ])
+    )
+    error_message = "IPv6 forwards must listen on the public IPv6 and match the existing public ports."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for name in keys(local.guests) : [
+        for dev in incus_instance.guest[name].device :
+        dev.properties["ipv6.address"] == local.guests[name].ipv6
+        if dev.name == "eth0"
+      ]
+    ]))
+    error_message = "Every guest must have its fixed IPv6 address on eth0."
+  }
+
+  assert {
+    # Every parent of the bridge prefix, up to fc00::/7, must have its
+    # other child denied. Check membership rather than the order of CIDRs.
+    condition = alltrue([
+      for bits in range(8, 65) : anytrue([
+        for prefix in local.other_ula : tonumber(split("/", prefix)[1]) == bits &&
+        cidrcontains("${cidrhost(local.network_ipv6, 1)}/${bits - 1}", prefix) &&
+        !cidrcontains(prefix, cidrhost(local.network_ipv6, 1))
+      ])
+      ]) && alltrue([
+      for acl in values(incus_network_acl.guest) : length(setsubtract(
+        toset(concat(local.non_public_ipv6, local.other_ula)),
+        toset(flatten([
+          for rule in acl.egress : split(",", rule.destination)
+          if rule.action == "drop" && rule.state == "enabled" && contains([null, ""], rule.protocol)
+        ])),
+      )) == 0
+    ])
+    error_message = "Every IPv6 guest ACL must drop all off-bridge ULA and special-use prefixes."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for acl in values(incus_network_acl.guest) : [
+        for rule in acl.egress : !anytrue([
+          for destination in split(",", rule.destination) : strcontains(destination, "/") && (
+            try(cidrcontains(destination, local.network_ipv6), false) ||
+            try(cidrcontains(local.network_ipv6, destination), false)
+          )
+        ]) if rule.action == "drop" && rule.state == "enabled"
+      ]
+    ]))
+    error_message = "No CIDR-based drop may overlap the bridge IPv6 /64; on-bridge drops must leave holes for permitted peers."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for acl in values(incus_network_acl.guest) : [
+        for prefix in ["fe80::/10", "ff00::/8"] : alltrue([
+          for protocol in ["tcp", "udp"] : anytrue([
+            for rule in acl.egress : rule.action == "drop" && rule.state == "enabled" &&
+            rule.protocol == protocol && contains(split(",", rule.destination), prefix)
+          ])
+          ]) && !anytrue([
+          for rule in acl.egress : anytrue([
+            for destination in split(",", rule.destination) : strcontains(destination, "/") && (
+              try(cidrcontains(destination, prefix), false) || try(cidrcontains(prefix, destination), false)
+            )
+          ]) if rule.action == "drop" && rule.state == "enabled" && contains([null, ""], rule.protocol)
+        ])
+      ]
+    ]))
+    error_message = "Link-local and multicast IPv6 destinations must have TCP and UDP drops, but no protocol-independent CIDR drop."
   }
 
   assert {

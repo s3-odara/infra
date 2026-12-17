@@ -14,12 +14,15 @@ locals {
   default_image = local.topology.default_image
   host_config   = local.topology.hosts[var.host]
   public_ipv4   = local.host_config.public_ipv4
+  public_ipv6   = local.host_config.public_ipv6
+  network_ipv6  = local.topology.network_ipv6
 
   all_guests = {
     for name, guest in local.topology.guests : name => merge(
       {
         image                = local.default_image
         ipv4                 = cidrhost(local.network_ipv4, guest.host_id)
+        ipv6                 = cidrhost(local.network_ipv6, guest.host_id)
         private_ports        = []
         allowed_egress_peers = []
       },

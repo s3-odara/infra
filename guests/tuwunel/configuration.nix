@@ -66,7 +66,7 @@ in
     };
     tuwunel = {
       services = [ "tuwunel" ];
-      mode = "public-ipv4";
+      mode = "public-ip";
       extraRules = [
         "ip daddr ${topology.guestAddress "nginx"} tcp dport 443 counter accept"
       ];
@@ -109,7 +109,8 @@ in
       ];
       port = [ 8008 ];
       ip_source = "rightmost_x_forwarded_for";
-      ip_lookup_strategy = 1;
+      # Prefer A; only try AAAA if no A address is found.
+      ip_lookup_strategy = 5;
       max_request_size = 1024 * 1024 * 1024;
       max_response_size = 128 * 1024 * 1024;
       media.url_preview = {

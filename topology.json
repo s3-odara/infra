@@ -1,11 +1,15 @@
 {
   "network_ipv4": "10.77.3.1/24",
+  "network_ipv6": "fdc6:4b94:d364:1::1/64",
   "default_image": "images:nixos/unstable",
   "hosts": {
     "aracha-ovh": {
       "public_ipv4": "15.235.184.173",
       "public_ipv4_prefix_length": 32,
       "public_ipv4_gateway": "15.235.184.1",
+      "public_ipv6": "2402:1f00:8000:800::46c6",
+      "public_ipv6_prefix_length": 128,
+      "public_ipv6_gateway": "2402:1f00:8000:800::1",
       "guests": [
         "knot",
         "nginx",
@@ -20,6 +24,9 @@
       "public_ipv4": "192.0.2.10",
       "public_ipv4_prefix_length": 24,
       "public_ipv4_gateway": "192.0.2.1",
+      "public_ipv6": "2001:db8:2::10",
+      "public_ipv6_prefix_length": 128,
+      "public_ipv6_gateway": "2001:db8:2::1",
       "guests": [
         "knot",
         "nginx",
@@ -33,6 +40,9 @@
       "public_ipv4": "133.117.77.64",
       "public_ipv4_prefix_length": 23,
       "public_ipv4_gateway": "133.117.76.1",
+      "public_ipv6": "2001:db8:3::10",
+      "public_ipv6_prefix_length": 128,
+      "public_ipv6_gateway": "2001:db8:3::1",
       "guests": [
         "knot",
         "nginx",

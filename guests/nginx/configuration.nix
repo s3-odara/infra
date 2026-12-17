@@ -229,6 +229,7 @@ in
 
       server {
         listen 0.0.0.0:443;
+        listen [::]:443 ipv6only=on;
         ssl_preread on;
         proxy_protocol on;
         proxy_pass $tls_dispatch;

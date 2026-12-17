@@ -178,7 +178,12 @@ let
     ++ cfg.requiredPlatformBuiltins
     ++ requiredSystemBuiltins
     ++ requiredWorkloadBuiltins
-    ++ requiredSecurityBuiltins;
+    ++ requiredSecurityBuiltins
+    ++ [
+      "IPV6"
+      "NF_TABLES_IPV6"
+      "NFT_REJECT_IPV6"
+    ];
 
   # Intentionally removed kernel interfaces and dynamic extension mechanisms.
   requiredDisabled = [

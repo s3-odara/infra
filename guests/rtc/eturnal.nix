@@ -13,29 +13,33 @@ let
   settingsFormat = pkgs.formats.yaml { };
   privateAddress = topology.guestAddress "rtc";
   inherit (topology.guests.rtc.public_udp_port_ranges) relay;
-  publicAddress = topology.hosts.${hostName}.public_ipv4;
+  host = topology.hosts.${hostName};
+  listenAddresses = [
+    privateAddress
+    (topology.guestAddressIPv6 "rtc")
+  ];
   turnHost = certificates.profiles.rtc.domain;
   credentialsDirectory = "/run/credentials/eturnal.service";
 
   configFile = settingsFormat.generate "eturnal.yml" {
     eturnal = {
-      listen = [
+      listen = lib.concatMap (ip: [
         {
-          ip = privateAddress;
+          inherit ip;
           port = 3478;
           transport = "udp";
         }
         {
-          ip = privateAddress;
+          inherit ip;
           port = 3478;
           transport = "tcp";
         }
         {
-          ip = privateAddress;
+          inherit ip;
           port = 5349;
           transport = "tls";
         }
-      ];
+      ]) listenAddresses;
       tls_crt_file = "${credentialsDirectory}/tls-cert";
       tls_key_file = "${credentialsDirectory}/tls-key";
       tls_options = [
@@ -43,8 +47,8 @@ let
         "no_tlsv1_1"
         "cipher_server_preference"
       ];
-      relay_ipv4_addr = publicAddress;
-      relay_ipv6_addr = "none";
+      relay_ipv4_addr = host.public_ipv4;
+      relay_ipv6_addr = host.public_ipv6;
       relay_min_port = relay.start;
       relay_max_port = relay.end;
       blacklist_peers = [ "recommended" ];

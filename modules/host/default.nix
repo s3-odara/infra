@@ -31,7 +31,7 @@ in
     hostName = configurationName;
     useNetworkd = true;
     useDHCP = false;
-    enableIPv6 = false;
+    enableIPv6 = true;
     nftables = {
       enable = true;
       flushRuleset = false;
@@ -47,17 +47,19 @@ in
         '';
       };
     };
-    firewall.interfaces = {
-      uplink0.allowedTCPPorts = [ 22 ];
-      # Allow guests to reach the DHCP/DNS service on the managed Incus bridge.
-      incusbr0 = {
-        allowedTCPPorts = [ 53 ];
-        allowedUDPPorts = [
-          53
-          67
-        ];
-      };
+    # Allow guests to reach the DHCP/DNS service on the managed Incus bridge.
+    firewall.interfaces.incusbr0 = {
+      allowedTCPPorts = [ 53 ];
+      allowedUDPPorts = [
+        53
+        67
+        547
+      ];
     };
+    # Keep host administration on IPv4; only forwarded services gain IPv6.
+    firewall.extraInputRules = ''
+      iifname "uplink0" meta nfproto ipv4 tcp dport 22 accept
+    '';
   };
 
   # Required storage, network, and WireGuard drivers are built into the kernel.

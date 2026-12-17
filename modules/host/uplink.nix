@@ -21,8 +21,11 @@ in
   config = {
     assertions = [
       {
-        assertion = !config.networking.enableIPv6;
-        message = "infra.host.uplink does not support IPv6 yet.";
+        assertion =
+          builtins.isInt host.public_ipv6_prefix_length
+          && host.public_ipv6_prefix_length >= 1
+          && host.public_ipv6_prefix_length <= 128;
+        message = "topology.json hosts.${configurationName}.public_ipv6_prefix_length must be an integer between 1 and 128.";
       }
       {
         assertion =
@@ -42,6 +45,7 @@ in
       matchConfig.Name = "uplink0";
       address = [
         "${host.public_ipv4}/${toString host.public_ipv4_prefix_length}"
+        "${host.public_ipv6}/${toString host.public_ipv6_prefix_length}"
       ];
       routes = [
         {
@@ -50,12 +54,16 @@ in
           # harmless on /23 and /24.
           GatewayOnLink = true;
         }
+        {
+          Destination = "::/0";
+          Gateway = host.public_ipv6_gateway;
+          GatewayOnLink = true;
+        }
       ];
       networkConfig = {
         LLDP = false;
-        # networkd clears disable_ipv6 on links with a link-local address,
-        # overriding networking.enableIPv6 = false. Keep IPv6 off entirely.
-        LinkLocalAddressing = "no";
+        IPv6AcceptRA = false;
+        LinkLocalAddressing = "ipv6";
       };
     };
   };
