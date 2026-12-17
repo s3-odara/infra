@@ -58,7 +58,11 @@ locals {
       cidrcontains(cidrsubnet("${cidrhost(local.network_ipv6, 1)}/${length}", 1, 0), cidrhost(local.network_ipv6, 1)) ? 1 : 0
     )
   ]
-  non_public_ipv6   = jsondecode(file("${path.module}/../non-public-ipv6.json"))
+  # Incus misclassifies the IPv4-mapped /96 as IPv4; use its enclosing /95.
+  non_public_ipv6 = [
+    for prefix in jsondecode(file("${path.module}/../non-public-ipv6.json")) :
+    prefix == "::ffff:0:0/96" ? "::fffe:0:0/95" : prefix
+  ]
   non_public_ipv4   = jsondecode(file("${path.module}/../non-public-ipv4.json"))
   bridge_octets     = [for o in split(".", split("/", local.network_ipv4)[0]) : tonumber(o)]
   bridge_subnet_idx = local.bridge_octets[1] * 256 + local.bridge_octets[2]

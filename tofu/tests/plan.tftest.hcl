@@ -209,6 +209,27 @@ run "plan" {
   }
 
   assert {
+    condition = alltrue([
+      for acl in values(incus_network_acl.guest) : anytrue([
+        for rule in acl.egress :
+        rule.action == "drop" && rule.state == "enabled" && contains([null, ""], rule.protocol) &&
+        contains(split(",", rule.destination), "::fffe:0:0/95")
+      ])
+    ])
+    error_message = "Each Incus guest ACL must drop the enclosing IPv4-mapped IPv6 prefix without restricting the protocol."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for acl in values(incus_network_acl.guest) : [
+        for rule in acl.egress : !contains(split(",", rule.destination), "::ffff:0:0/96")
+        if rule.state == "enabled"
+      ]
+    ]))
+    error_message = "No enabled Incus guest egress rule may use the IPv4-mapped IPv6 literal that Incus classifies as IPv4."
+  }
+
+  assert {
     condition = alltrue(flatten([
       for acl in values(incus_network_acl.guest) : [
         for rule in acl.egress : !anytrue([
