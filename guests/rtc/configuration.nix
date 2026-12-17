@@ -9,6 +9,8 @@ let
   certificates = import ../../modules/certificates.nix { inherit lib; };
   topology = import ../../modules/topology.nix;
   privateAddress = topology.guestAddress "rtc";
+  inherit (topology.guests.rtc.public_udp_port_ranges) relay media;
+  portRange = range: "${toString range.start}-${toString range.end}";
   turnHost = certificates.profiles.rtc.domain;
   livekitApiKey = "tuwunel";
 in
@@ -29,6 +31,8 @@ in
       extraRules = [
         # Allow eturnalctl reload/stop over the local Erlang distribution port.
         "ip daddr 127.0.0.1 tcp dport { 3470, 4369 } counter accept"
+        # Relay directly to LiveKit within this guest, without host hairpin NAT.
+        ''oifname "lo" ip daddr ${privateAddress} udp sport ${portRange relay} udp dport ${portRange media} counter accept''
       ];
     };
   };
@@ -50,10 +54,12 @@ in
       bind_addresses = [ privateAddress ];
       rtc = {
         tcp_port = 7881;
-        port_range_start = 50100;
-        port_range_end = 50200;
+        port_range_start = media.start;
+        port_range_end = media.end;
         use_external_ip = true;
         external_ip_only = true;
+        # Keep the mapped public candidate and add the LAN candidate for local TURN.
+        advertise_internal_ip = true;
         enable_loopback_candidate = false;
         turn_servers = [
           {

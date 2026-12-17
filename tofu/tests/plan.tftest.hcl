@@ -102,6 +102,32 @@ run "plan" {
   }
 
   assert {
+    condition = !contains(keys(local.guests), "rtc") || try(
+      !contains(local.guest_allowed_bridge_ids["rtc"], local.guests.rtc.host_id),
+      false,
+    )
+    error_message = "RTC relay traffic stays inside the guest and must not require a self-hairpin ACL exception."
+  }
+
+  assert {
+    condition = !contains(keys(local.guests), "rtc") || try(alltrue([
+      for range in [
+        local.guests.rtc.public_udp_port_ranges.relay,
+        local.guests.rtc.public_udp_port_ranges.media,
+      ] :
+      anytrue([
+        for rule in incus_network_acl.guest["rtc"].ingress :
+        rule.action == "allow" && rule.protocol == "udp" && rule.destination_port == "${range.start}-${range.end}"
+        ]) && anytrue([
+        for port in incus_network_forward.public.ports :
+        port.protocol == "udp" && port.target_address == local.guests.rtc.ipv4 &&
+        port.listen_port == "${range.start}-${range.end}" && port.target_port == port.listen_port
+      ])
+    ]), false)
+    error_message = "Both RTC relay and media UDP ranges must be defined, allowed by the RTC ingress ACL, and forwarded without changing ports."
+  }
+
+  assert {
     condition = length(distinct([
       for guest in values(local.guests) : guest.ipv4
     ])) == length(local.guests)
