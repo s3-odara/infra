@@ -1,6 +1,6 @@
 import type { AudioCaptureOptions } from 'livekit-client';
 import { createContext, type ComponentChildren } from 'preact';
-import { useCallback, useContext, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useContext, useEffect, useState } from 'preact/hooks';
 
 export type AudioProcessingKey = 'echoCancellation' | 'noiseSuppression' | 'autoGainControl';
 export type AudioProcessingState = Record<AudioProcessingKey, boolean>;
@@ -39,10 +39,6 @@ export function getAudioCaptureOptions(
   };
 }
 
-function isPermissionDenied(err: unknown): boolean {
-  return err instanceof DOMException && err.name === 'NotAllowedError';
-}
-
 function useDevicesState() {
   const [devices, setDevices] = useState<Record<MediaDeviceKind, MediaDeviceInfo[]>>({
     audioinput: [],
@@ -60,9 +56,6 @@ function useDevicesState() {
     autoGainControl: true,
   });
   const [speakerMuted, setSpeakerMuted] = useState(false);
-  const deniedMediaRef = useRef(new Set<'audio' | 'video'>());
-  const devicesRef = useRef(devices);
-  devicesRef.current = devices;
 
   const refresh = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return;
@@ -91,59 +84,29 @@ function useDevicesState() {
     }
   }, []);
 
-  const getUserMediaTracked = useCallback(
-    async (constraints: MediaStreamConstraints, mediaKey: 'audio' | 'video'): Promise<MediaStream> => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia(constraints);
-        deniedMediaRef.current.delete(mediaKey);
-        return stream;
-      } catch (err) {
-        if (isPermissionDenied(err)) deniedMediaRef.current.add(mediaKey);
-        throw err;
-      }
-    },
-    [],
-  );
-
-  const requestPermission = useCallback(
-    async (kind: MediaDeviceKind): Promise<boolean> => {
-      if (!navigator.mediaDevices?.getUserMedia) return false;
-      const mediaKey = kind === 'videoinput' ? 'video' : 'audio';
-      try {
-        const stream = await getUserMediaTracked({ [mediaKey]: true }, mediaKey);
-        stopStream(stream);
-        await refresh();
-        return true;
-      } catch {
-        await refresh();
-        return false;
-      }
-    },
-    [getUserMediaTracked, refresh],
-  );
-
-  const ensureLabels = useCallback(
-    async (kind: MediaDeviceKind) => {
-      const mediaKey = kind === 'videoinput' ? 'video' : 'audio';
-      if (!devicesRef.current[kind].some((d) => d.label) && !deniedMediaRef.current.has(mediaKey)) {
-        await requestPermission(kind);
-      } else {
-        await refresh();
-      }
-    },
-    [refresh, requestPermission],
-  );
+  const requestMicrophonePermission = useCallback(async (): Promise<boolean> => {
+    if (!navigator.mediaDevices?.getUserMedia) return false;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stopStream(stream);
+      await refresh();
+      return true;
+    } catch {
+      await refresh();
+      return false;
+    }
+  }, [refresh]);
 
   const acquireCameraStream = useCallback(
     async (camId: string): Promise<MediaStream> => {
-      const stream = await getUserMediaTracked(
-        { video: camId ? { deviceId: { exact: camId } } : true, audio: false },
-        'video',
-      );
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: camId ? { deviceId: { exact: camId } } : true,
+        audio: false,
+      });
       void refresh();
       return stream;
     },
-    [getUserMediaTracked, refresh],
+    [refresh],
   );
 
   const selectDevice = useCallback((kind: MediaDeviceKind, deviceId: string) => {
@@ -169,8 +132,7 @@ function useDevicesState() {
     selectDevice,
     toggleAudioProcessing,
     refresh,
-    requestPermission,
-    ensureLabels,
+    requestMicrophonePermission,
     acquireCameraStream,
   };
 }

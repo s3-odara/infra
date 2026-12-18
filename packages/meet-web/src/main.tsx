@@ -165,7 +165,7 @@ function PrejoinView({
   const [displayName, setDisplayName] = useState(
     () => sessionStorage.getItem('meet_display_name') ?? '',
   );
-  const [micEnabled, setMicEnabled] = useState(true);
+  const [micEnabled, setMicEnabled] = useState(false);
   const [camEnabled, setCamEnabled] = useState(false);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState('');
@@ -181,19 +181,7 @@ function PrejoinView({
   };
 
   useEffect(() => {
-    let active = true;
-    void devices.requestPermission('audioinput').then((granted) => {
-      if (!active || granted) return;
-      setMicEnabled(false);
-      setError('マイクの権限が許可されなかったためオフにしました。');
-    });
-    return () => {
-      active = false;
-    };
-  }, [devices.requestPermission]);
-
-  useEffect(() => {
-    if (!camEnabled || joining || !navigator.mediaDevices?.getUserMedia) return;
+    if (!camEnabled || joining) return;
     let cancelled = false;
 
     devices
@@ -226,7 +214,7 @@ function PrejoinView({
       setMicEnabled(false);
       return;
     }
-    const granted = await devices.requestPermission('audioinput');
+    const granted = await devices.requestMicrophonePermission();
     if (granted) {
       setMicEnabled(true);
     } else {

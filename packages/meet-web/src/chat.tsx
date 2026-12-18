@@ -1,5 +1,5 @@
 import { Participant, Room, RoomEvent } from 'livekit-client';
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 const CHAT_TOPIC = 'chat';
 const MAX_CHAT_MESSAGES = 200;
@@ -93,6 +93,8 @@ export function ChatPanel({
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const followEndRef = useRef(true);
+  const lastMessageIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (window.matchMedia('(pointer: fine)').matches) {
@@ -100,11 +102,50 @@ export function ChatPanel({
     }
   }, []);
 
-  useEffect(() => {
-    if (listRef.current) {
-      listRef.current.scrollTop = listRef.current.scrollHeight;
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+
+    const previousId = lastMessageIdRef.current;
+    lastMessageIdRef.current = messages[messages.length - 1]?.id ?? null;
+    if (
+      previousId === null ||
+      followEndRef.current ||
+      messages.some((message) => message.id > previousId && message.isSelf)
+    ) {
+      list.scrollTop = list.scrollHeight;
+      followEndRef.current = true;
     }
   }, [messages]);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+
+    const isNearEnd = () => list.scrollHeight - list.clientHeight - list.scrollTop <= 8;
+    let height = list.clientHeight;
+    followEndRef.current = isNearEnd();
+
+    const onScroll = () => {
+      // A resize can also fire a scroll event; keep the pre-resize position until the observer runs.
+      if (list.clientHeight === height) followEndRef.current = isNearEnd();
+    };
+    const observer = new ResizeObserver(() => {
+      const nextHeight = list.clientHeight;
+      if (nextHeight < height && followEndRef.current) {
+        list.scrollTop = list.scrollHeight;
+      }
+      height = nextHeight;
+      followEndRef.current = isNearEnd();
+    });
+
+    list.addEventListener('scroll', onScroll, { passive: true });
+    observer.observe(list);
+    return () => {
+      list.removeEventListener('scroll', onScroll);
+      observer.disconnect();
+    };
+  }, []);
 
   return (
     <aside class="side-panel">
@@ -142,7 +183,16 @@ export function ChatPanel({
           value={draft}
           onInput={(e) => onDraftChange(e.currentTarget.value)}
         />
-        <button type="submit" class="btn btn-primary">
+        <button
+          type="submit"
+          class="btn btn-primary"
+          onPointerDown={(e) => {
+            if (e.pointerType === 'touch' && inputRef.current === document.activeElement) {
+              // Keep the keyboard open; the tap still submits through the form.
+              e.preventDefault();
+            }
+          }}
+        >
           送信
         </button>
       </form>

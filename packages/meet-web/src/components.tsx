@@ -71,7 +71,7 @@ function SplitMediaButton({
 }: Omit<MediaButtonProps, 'danger' | 'children'> & { deviceKind: MediaDeviceKind }) {
   const devices = useDevices();
   const popover = usePopover<HTMLDivElement>({
-    onOpen: () => void devices.ensureLabels(deviceKind),
+    onOpen: () => void devices.refresh(),
   });
 
   const showCaret = deviceKind !== 'audiooutput' || supportsSpeakerSelection;
