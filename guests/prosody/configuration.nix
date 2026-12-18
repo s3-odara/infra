@@ -117,6 +117,10 @@ in
         extraConfig = ''
           password_hash = "SHA-256"
           default_iteration_count = 600000
+          disable_sasl_mechanisms = {
+            "PLAIN", "LOGIN", "DIGEST-MD5", "OAUTHBEARER",
+            "SCRAM-SHA-1", "SCRAM-SHA-1-PLUS", "SCRAM-SHA-256",
+          }
           admins = { "admin@xmpp.odarah.org" }
           unified_push_acl = {
             "xmpp.odarah.org";
@@ -179,11 +183,11 @@ in
 
     modules = {
       admin_adhoc = true;
-      bosh = true;
+      bosh = false;
       limits = true;
       proxy65 = false;
       server_contact_info = true;
-      websocket = true;
+      websocket = false;
     };
 
     extraModules = [
@@ -206,7 +210,10 @@ in
       certificates = "/etc/prosody/certs"
       use_dane = false
       ssl_ports = { 443 }
+      ssl_ssl = { protocol = "tlsv1_3" } -- HTTPS and XMPP on the shared listener
       c2s_direct_tls_ports = { 5223 }
+      c2s_ssl = { protocol = "tlsv1_3" }
+      c2s_direct_tls_ssl = { protocol = "tlsv1_3" }
       s2s_direct_tls_ports = { 5270 }
       tls_profile_version = "latest"
       tls_server_end_point_hash = "auto"
@@ -214,7 +221,6 @@ in
         c2s = { rate = "10kb/s"; max_connections_per_ip = 30 };
         s2sin = { rate = "30kb/s"; max_connections_per_ip = 20 };
       }
-      disabled_sasl_mechanisms = { "PLAIN", "LOGIN", "DIGEST-MD5" };
       c2s_timeout = 60;
       storage = "internal"
       archive_expires_after = "2w"
