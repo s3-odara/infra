@@ -6,6 +6,14 @@ const MAX_CHAT_MESSAGES = 200;
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
+function isIOSDevice(): boolean {
+  const { userAgent, maxTouchPoints } = navigator;
+  return (
+    /iPhone|iPad|iPod/.test(userAgent) ||
+    (userAgent.includes('Macintosh') && maxTouchPoints > 1)
+  );
+}
+
 export interface ChatMessage {
   id: number;
   sender: string;
@@ -187,8 +195,17 @@ export function ChatPanel({
           type="submit"
           class="btn btn-primary"
           onPointerDown={(e) => {
-            if (e.pointerType === 'touch' && inputRef.current === document.activeElement) {
-              // Keep the keyboard open; the tap still submits through the form.
+            if (
+              e.pointerType === 'touch' &&
+              inputRef.current === document.activeElement &&
+              !isIOSDevice()
+            ) {
+              e.preventDefault();
+            }
+          }}
+          onMouseDown={(e) => {
+            // iOS WebKit can lose editing focus despite a canceled pointerdown.
+            if (e.button === 0 && inputRef.current === document.activeElement && isIOSDevice()) {
               e.preventDefault();
             }
           }}
