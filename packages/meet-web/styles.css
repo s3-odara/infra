@@ -786,8 +786,7 @@ body,
 
 @media (max-width: 720px) {
   .call-layout[data-hide-chat-controls] > .control-bar {
-    /* Keep the input in place while the browser scrolls it above the keyboard. */
-    visibility: hidden;
+    display: none;
   }
 
   .chat-messages > .chat-item:first-child {
