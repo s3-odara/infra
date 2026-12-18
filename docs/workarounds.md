@@ -158,6 +158,14 @@
 - **対応**: `well_known.rtc_transports` に `{ type = "livekit"; url = livekitUrl; }` を追加する。
 - **撤去条件**: 利用中の Element Call がすべて 0.29 以降になり、`m.livekit` のみで通話確認できたとき。
 
+### meet-web の iOS チャット送信でフォーカスと IME 入力を保つ
+
+- **箇所**: [`packages/meet-web/src/chat.tsx`](../packages/meet-web/src/chat.tsx)
+- **理由**: iOS Safari では、画面の送信ボタンをタップした後、キーボードが表示されたまま文字を入力できなくなることがある。`mousedown` に切り替えた後は、IME 確定後の送信は実機で動作したが、未確定のまま送信すると問題が残った。
+- **対応**: iOS では入力欄にフォーカスがあるときだけ、送信ボタンの `mousedown` を `preventDefault()` する。IME 変換中のフォーム送信は止め、下書きを保持する。Android の `pointerdown` によるフォーカス維持と送信挙動は変更しない。
+- **関連**: [WebKit #322721（`mousedown` による回避策と再現例）](https://bugs.webkit.org/show_bug.cgi?id=322721)、[WebKit #316402（類似報告）](https://bugs.webkit.org/show_bug.cgi?id=316402)。報告されているフォーカスの挙動は関連するが、IME 変換中の症状と同じ原因かは未確認。[Microsoft Bot Framework Web Chat の送信ボタン](https://github.com/microsoft/BotFramework-WebChat/blob/main/packages/component/src/SendBox/SendButton.tsx)は、画面のボタンから送信したあとにキーボードを維持しない別案。
+- **撤去条件**: サポート対象の iOS 実機で、この分岐を外しても画面のボタンから一度だけ送信され、そのまま次の文字を入力でき、IME 変換中の操作でも誤送信や入力不能が起きないことを確認できたとき。
+
 ## ハードニング上の互換性緩和
 
 ### LXCFS のため Yama `ptrace_scope` を 2 にする

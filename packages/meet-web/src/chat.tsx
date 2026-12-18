@@ -101,6 +101,7 @@ export function ChatPanel({
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const composingRef = useRef(false);
   const followEndRef = useRef(true);
   const lastMessageIdRef = useRef<number | null>(null);
 
@@ -178,6 +179,7 @@ export function ChatPanel({
         class="chat-form"
         onSubmit={(e) => {
           e.preventDefault();
+          if (composingRef.current && isIOSDevice()) return;
           void onSend();
         }}
       >
@@ -189,6 +191,12 @@ export function ChatPanel({
           enterKeyHint="send"
           placeholder="メッセージを入力..."
           value={draft}
+          onCompositionStart={() => {
+            composingRef.current = true;
+          }}
+          onCompositionEnd={() => {
+            composingRef.current = false;
+          }}
           onInput={(e) => onDraftChange(e.currentTarget.value)}
         />
         <button
