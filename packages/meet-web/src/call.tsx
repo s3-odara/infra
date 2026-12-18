@@ -256,9 +256,36 @@ export function CallView({
   );
   const [participantVolumes, setParticipantVolumes] = useState<Record<string, number>>({});
   const [chatOpen, setChatOpen] = useState(false);
+  const [keyboardViewportHeight, setKeyboardViewportHeight] = useState<number | null>(null);
 
   const chat = useChat(room, chatOpen);
   useRoomDeviceSync(room, devices);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!chatOpen || !viewport) {
+      setKeyboardViewportHeight(null);
+      return;
+    }
+
+    const update = () => {
+      // Small viewport changes can come from browser chrome, not the keyboard.
+      const inset = document.documentElement.clientHeight - viewport.height;
+      setKeyboardViewportHeight(
+        Math.abs(viewport.scale - 1) < 0.01 && viewport.height > 0 && inset > 120
+          ? Math.round(viewport.height)
+          : null,
+      );
+    };
+
+    update();
+    viewport.addEventListener('resize', update);
+    window.addEventListener('resize', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [chatOpen]);
 
   // Dedicated lifecycle cleanup: depends ONLY on [room, dispose]
   useEffect(() => {
@@ -376,8 +403,18 @@ export function CallView({
   const chatLabel =
     chat.unreadCount > 0 ? `チャット（${chat.unreadCount}件の未読）` : 'チャット';
 
+  const chatViewportHeight = chatOpen ? keyboardViewportHeight : null;
+
   return (
-    <section class="call-layout">
+    <section
+      class="call-layout"
+      data-chat-keyboard={chatViewportHeight === null ? undefined : ''}
+      style={
+        chatViewportHeight === null
+          ? undefined
+          : { '--chat-viewport-height': `${chatViewportHeight}px` }
+      }
+    >
       <header class="call-header">
         <div class="call-header-left">
           <h1>{roomName}</h1>

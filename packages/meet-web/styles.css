@@ -785,6 +785,18 @@ body,
 }
 
 @media (max-width: 720px) {
+  .call-layout[data-chat-keyboard] {
+    height: var(--chat-viewport-height);
+  }
+
+  .call-layout[data-chat-keyboard] > .control-bar {
+    display: none;
+  }
+
+  .chat-messages > .chat-item:first-child {
+    margin-block-start: auto;
+  }
+
   .side-panel {
     position: absolute;
     inset: 0;
