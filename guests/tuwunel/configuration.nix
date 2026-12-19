@@ -426,8 +426,10 @@ in
   systemd.services.matrix-bot = {
     description = "Encrypted Matrix access and call bot";
     wantedBy = [ "multi-user.target" ];
-    requires = [ "tuwunel.service" ];
+    partOf = [ "tuwunel.service" ];
+    # Requires= would cancel the bot's start instead of letting it retry.
     wants = [
+      "tuwunel.service"
       "network-online.target"
       "tuwunel-admin-invite.socket"
       "meetd-control.socket"
