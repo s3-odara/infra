@@ -120,7 +120,20 @@
     {
       formatter.x86_64-linux = pkgs.nixfmt;
       checks.x86_64-linux = {
-        inherit (pkgs.infra) audit-alerts nix-store-dedup;
+        inherit (pkgs.infra) audit-alerts matrix-bot nix-store-dedup;
+        matrix-bot-lints = pkgs.infra.matrix-bot.overrideAttrs (old: {
+          pname = "matrix-bot-lints";
+          nativeBuildInputs = old.nativeBuildInputs ++ [
+            pkgs.rustPackages.clippy
+            pkgs.rustPackages.rustfmt
+          ];
+          doCheck = false;
+          buildPhase = ''
+            cargo fmt --all -- --check
+            cargo clippy --workspace --all-targets --locked --offline
+          '';
+          installPhase = ''mkdir -p "$out"'';
+        });
       };
 
       packages.x86_64-linux = {
