@@ -190,6 +190,10 @@ in
       oidc_rc_burst_count = 20;
       oidc_registration_allowed_redirect_hosts = [ ];
       oidc_require_client_approval = true;
+      authentication.oidc.approved_redirect_hosts = [
+        "element.matrix.odarah.org"
+        "sable.matrix.odarah.org"
+      ];
       refresh_token_ttl = 90 * 24 * 60 * 60;
       refresh_token_idle_only = true;
       refresh_token_hard_logout = false;
