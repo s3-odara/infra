@@ -120,7 +120,12 @@
     {
       formatter.x86_64-linux = pkgs.nixfmt;
       checks.x86_64-linux = {
-        inherit (pkgs.infra) audit-alerts matrix-bot nix-store-dedup;
+        inherit (pkgs.infra)
+          audit-alerts
+          matrix-bot
+          nix-store-dedup
+          web-client-html
+          ;
         matrix-bot-lints = pkgs.infra.matrix-bot.overrideAttrs (old: {
           pname = "matrix-bot-lints";
           nativeBuildInputs = old.nativeBuildInputs ++ [
