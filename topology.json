@@ -14,6 +14,7 @@
         "knot",
         "nginx",
         "prosody",
+        "push",
         "radicale",
         "rtc",
         "tuwunel",
@@ -108,6 +109,19 @@
         { "protocol": "tcp", "port": "8008", "source": "nginx" },
         { "protocol": "tcp", "port": "8008", "source": "rtc" },
         { "protocol": "tcp", "port": "8081", "source": "nginx" }
+      ],
+      "allowed_egress_peers": ["nginx"]
+    },
+    "push": {
+      "host_id": 19,
+      "cpu_allowance": "50%",
+      "memory": "1GiB",
+      "disk_size": "5GiB",
+      "public_ports": [],
+      "private_ports": [
+        { "protocol": "tcp", "port": "8080", "source": "nginx" },
+        { "protocol": "tcp", "port": "8082", "source": "nginx" },
+        { "protocol": "tcp", "port": "8083", "source": "nginx" }
       ],
       "allowed_egress_peers": ["nginx"]
     },

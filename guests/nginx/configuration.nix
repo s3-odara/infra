@@ -1,5 +1,6 @@
 {
   config,
+  hostName,
   lib,
   pkgs,
   ...
@@ -27,6 +28,23 @@ let
     "share.xmpp.odarah.org"
   ];
   redirectHosts = lib.concatStringsSep " " (webHosts ++ prosodyHosts);
+  pushEnabled = builtins.elem "push" topology.hosts.${hostName}.guests;
+  pushHosts = lib.optionals pushEnabled certificates.pushDomains;
+  pushAddress = topology.guestAddress "push";
+  pushAddressIPv6 = topology.guestAddressIPv6 "push";
+  caddyWebPorts = if pushEnabled then "{ 8447, 8448 }" else "8447";
+  pushListenerOptions = lib.optionalString pushEnabled ''
+    servers 127.0.0.1:8448 {
+      name push-internal
+      protocols h1
+      listener_wrappers {
+        proxy_protocol {
+          fallback_policy require
+        }
+        tls
+      }
+    }
+  '';
   prosodyAddress = topology.guestAddress "prosody";
   tuwunelAddress = topology.guestAddress "tuwunel";
   rtcAddress = topology.guestAddress "rtc";
@@ -62,6 +80,7 @@ let
 
   caddyConfig = pkgs.runCommand "nginx-Caddyfile" { } ''
     substitute ${./Caddyfile} "$out" \
+      --subst-var-by PUSH_LISTENER_OPTIONS ${lib.escapeShellArg pushListenerOptions} \
       --subst-var-by REDIRECT_HOSTS ${lib.escapeShellArg redirectHosts} \
       --subst-var-by ODARAH_LANDING_ROOT ${lib.escapeShellArg (toString odarahLandingRoot)} \
       --subst-var-by MATRIX_LANDING_ROOT ${lib.escapeShellArg (toString matrixLandingRoot)} \
@@ -80,6 +99,15 @@ let
       --subst-var-by TUWUNEL_ADDRESS ${lib.escapeShellArg tuwunelAddress} \
       --subst-var-by RTC_ADDRESS ${lib.escapeShellArg rtcAddress} \
       --subst-var-by RADICALE_ADDRESS ${lib.escapeShellArg radicaleAddress}
+    ${lib.optionalString pushEnabled ''
+      substitute ${./push.Caddyfile} push.Caddyfile \
+        --subst-var-by PUSH_ADDRESS ${lib.escapeShellArg pushAddress} \
+        --subst-var-by PUSH_ENDPOINT_HOST ${lib.escapeShellArg certificates.pushEndpointHost} \
+        --subst-var-by TUWUNEL_ADDRESS ${lib.escapeShellArg tuwunelAddress} \
+        --subst-var-by TUWUNEL_ADDRESS_IPV6 ${lib.escapeShellArg (topology.guestAddressIPv6 "tuwunel")}
+      printf '\n' >> "$out"
+      cat push.Caddyfile >> "$out"
+    ''}
   '';
   caddyRuntimeConfig =
     pkgs.runCommand "caddy-runtime.json" { nativeBuildInputs = [ caddyPackage ]; }
@@ -96,7 +124,10 @@ in
 
   infra.guest.acme = {
     enable = true;
-    inherit (certificates.profiles.nginx) domain extraDomainNames;
+    inherit (certificates.profiles.nginx) domain;
+    extraDomainNames = builtins.filter (
+      domain: pushEnabled || !(builtins.elem domain certificates.pushDomains)
+    ) certificates.profiles.nginx.extraDomainNames;
     group = "caddy";
     reloadServices = [ "caddy.service" ];
     serviceLabel = "nginx";
@@ -107,9 +138,20 @@ in
     tables.nginx-egress = {
       family = "inet";
       content = ''
+        ${lib.optionalString pushEnabled ''
+          chain push_input {
+            type filter hook input priority filter; policy accept;
+            # Keep the shared address from opening other nginx ports to Push.
+            # Replies to Caddy's own connections to Push are unaffected.
+            ip saddr ${pushAddress} ct direction original tcp dport 443 counter accept
+            ip saddr ${pushAddress} ct direction original meta l4proto { tcp, udp } counter drop
+            ip6 saddr ${pushAddressIPv6} ct direction original meta l4proto { tcp, udp } counter drop
+          }
+        ''}
         chain output {
           type filter hook output priority filter; policy accept;
-          ip daddr 127.0.0.1 tcp dport 8447 meta skuid != "${config.services.nginx.user}" counter reject
+          # Only nginx may reach the Caddy listeners that trust PROXY protocol.
+          ip daddr 127.0.0.1 tcp dport ${caddyWebPorts} meta skuid != "${config.services.nginx.user}" counter reject
           meta skuid "${config.services.nginx.user}" jump nginx_egress
           meta skuid "caddy" jump caddy_egress
         }
@@ -118,7 +160,8 @@ in
           # Preserve responses to TCP stream clients without granting arbitrary
           # established outbound connections to the Nginx worker UID.
           ct direction reply counter accept
-          ip daddr 127.0.0.1 tcp dport { 8447, 9444, 9445, 9446 } counter accept
+          ip daddr 127.0.0.1 tcp dport ${caddyWebPorts} counter accept
+          ip daddr 127.0.0.1 tcp dport { 9444, 9445, 9446 } counter accept
           ip daddr ${prosodyAddress} tcp dport 443 counter accept
           ip daddr ${rtcAddress} tcp dport 5349 counter accept
           counter reject with icmpx type admin-prohibited
@@ -129,6 +172,7 @@ in
           ip daddr ${tuwunelAddress} tcp dport { 8008, 8081 } counter accept
           ip daddr ${rtcAddress} tcp dport 7880 counter accept
           ip daddr ${radicaleAddress} tcp dport 5232 counter accept
+          ${lib.optionalString pushEnabled "ip daddr ${pushAddress} tcp dport { 8080, 8082, 8083 } counter accept"}
           counter reject with icmpx type admin-prohibited
         }
       '';
@@ -221,18 +265,32 @@ in
       set_real_ip_from 127.0.0.1;
 
       map $ssl_preread_server_name $tls_dispatch {
-        ${lib.concatMapStringsSep "\n        " (host: "${host} 127.0.0.1:8447;") webHosts}
+        ${lib.concatMapStringsSep "\n        " (host: "${host} 127.0.0.1:8447;") (webHosts ++ pushHosts)}
         ${lib.concatMapStringsSep "\n        " (host: "${host} 127.0.0.1:9444;") prosodyHosts}
         turn.odarah.org 127.0.0.1:9446;
         default 127.0.0.1:9445;
       }
 
+      ${lib.optionalString pushEnabled ''
+        map $ssl_preread_server_name $push_tls_dispatch {
+          ${certificates.pushEndpointHost} 127.0.0.1:8448;
+          default 127.0.0.1:9445;
+        }
+
+        # This listener receives no PROXY header. Match the bridge peer
+        # address, which Incus pins to its NIC, not a client-supplied address.
+        map $remote_addr $https_dispatch {
+          ${pushAddress} $push_tls_dispatch;
+          ${pushAddressIPv6} 127.0.0.1:9445;
+          default $tls_dispatch;
+        }
+      ''}
       server {
         listen 0.0.0.0:443;
         listen [::]:443 ipv6only=on;
         ssl_preread on;
         proxy_protocol on;
-        proxy_pass $tls_dispatch;
+        proxy_pass ${if pushEnabled then "$https_dispatch" else "$tls_dispatch"};
       }
 
       server {

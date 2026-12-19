@@ -85,6 +85,10 @@ done
 - `just apply-cloudflare`: 管理端末で `Account → Workers R2 Storage → Edit` 権限の `CLOUDFLARE_API_TOKEN` を設定して実行する。`cloudflare/r2-archives.tf` がバケット本体（`prevent_destroy`）・`r2.dev` 公開無効化・Bucket Lock（183 日）・Lifecycle（`archive/` 184 日削除、未完了マルチパート 7 日自動中断）のルール一式を管理しているため、ダッシュボード側の手動設定は適用時に上書きされる。
 - `just apply-github`: `secrets/github-apps/infra-tofu.private-key.sops.json` を YubiKey PGP で復号して適用する（レシピ内で `GITHUB_TOKEN` と `GH_TOKEN` を unset する）。
 
+## UnifiedPush（`push` ゲスト）
+
+Sunup の接続先は `https://push.odarah.org`。通知の送信先と Matrix Gateway は `https://updates.push.odarah.org`。Push ゲストからの配送は nginx の既存 HTTPS 入口を経由し、送信元 IP と SNI で内部の配送専用リスナー（`127.0.0.1:8448`）に分離する。このリスナーには配信用の `POST /wpush/*` だけを置き、公開側にサイトやルートを追加しても Push ゲストから到達できる範囲が広がらないようにする。購読と未配信通知は Valkey に永続化するが、バックアップは構成していない。
+
 ## Matrix bot（`@invite-bot`）の初期設定
 
 `tuwunel` のボット構成では、管理 API 用の管理者アカウント（`tuwunel_admin_access_token`）と、非管理者のボット用アカウント（`@invite-bot`、`matrix_bot_access_token`）を分けて使う。ボットは `matrix_bot_control_room_id` に指定した固定の制御 DM ルームだけを監視する。

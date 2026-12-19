@@ -49,6 +49,7 @@ just manage-secrets --target me@<HOST> restore <GUEST|host>
 | | `healthchecks_ping_url` | `infra.host.secrets.enableHealthchecks = true` |
 | | `ct_search_api_key` | `infra.host.ctMonitor.enable = true` |
 | Backup 有効ゲスト（`knot`, `prosody`, `radicale`, `tuwunel`） | `ntfy_topic`, `r2_access_key_id`, `r2_secret_access_key`, `restic_repository_password` | `modules/guest/backup.nix` |
+| `push` | `autopush_fernet_key`, `autopush_auth_key` | 前者は通知 URL を保護する URL-safe Base64 の Fernet 鍵（既存 URL の利用には同じ鍵が必要）。後者は別のランダムな秘密文字列。 |
 | ACME 有効ゲスト（`nginx`, `prosody`, `rtc`） | `ntfy_topic`, `<guest>_tsig_secret` | `modules/guest/acme-rfc2136.nix` |
 | `knot` | `nginx_tsig_secret`, `prosody_tsig_secret`, `rtc_tsig_secret` | RFC2136 TSIG 検証用 |
 | `prosody` | `turn_external_secret` | `rtc` と共有 |

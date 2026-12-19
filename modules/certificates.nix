@@ -2,6 +2,11 @@
 
 let
   apex = "odarah.org";
+  pushEndpointHost = "updates.push.${apex}";
+  pushDomains = [
+    "push.${apex}"
+    pushEndpointHost
+  ];
 
   toAcmeUpdateOwner =
     domain:
@@ -24,7 +29,8 @@ let
         "rtc.matrix.odarah.org"
         "sable.matrix.odarah.org"
         "dav.odarah.org"
-      ];
+      ]
+      ++ pushDomains;
       pubkeySha256 = "bf1a054c0f4e0477ba4b4016ad97e936eca3acd96f93ac6d5b0a20573032b215";
     };
 
@@ -47,7 +53,12 @@ let
   allDomains = p: [ p.domain ] ++ p.extraDomainNames;
 in
 {
-  inherit apex profiles;
+  inherit
+    apex
+    profiles
+    pushDomains
+    pushEndpointHost
+    ;
 
   acmeUpdateOwners = name: map toAcmeUpdateOwner (allDomains profiles.${name});
 

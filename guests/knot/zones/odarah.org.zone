@@ -1,4 +1,4 @@
-odarah.org. 3600 IN SOA ns.odarah.org. HOSTMASTER.S3-ODARA.NET. 2026120201 3600 1800 604800 600
+odarah.org. 3600 IN SOA ns.odarah.org. HOSTMASTER.S3-ODARA.NET. 2026121901 3600 1800 604800 600
 odarah.org. 3600 IN NS ns.odarah.org.
 _acme-challenge.odarah.org. 3600 IN NS ns.odarah.org.
 _acme-challenge.odarah.org. 300 IN DS 20139 15 2 b3c303d6bbae6313d4fad3a2a929662a93b968666fbaf91efb7c9319fa7a18e2
@@ -9,6 +9,8 @@ _acme-challenge.meet.odarah.org. 300 IN CNAME meet._acme-challenge.odarah.org.
 _acme-challenge.rtc.matrix.odarah.org. 300 IN CNAME rtc-matrix._acme-challenge.odarah.org.
 _acme-challenge.sable.matrix.odarah.org. 300 IN CNAME sable-matrix._acme-challenge.odarah.org.
 _acme-challenge.dav.odarah.org. 300 IN CNAME dav._acme-challenge.odarah.org.
+_acme-challenge.push.odarah.org. 300 IN CNAME push._acme-challenge.odarah.org.
+_acme-challenge.updates.push.odarah.org. 300 IN CNAME updates-push._acme-challenge.odarah.org.
 _acme-challenge.xmpp.odarah.org. 300 IN CNAME xmpp._acme-challenge.odarah.org.
 _acme-challenge.conference.xmpp.odarah.org. 300 IN CNAME conference-xmpp._acme-challenge.odarah.org.
 _acme-challenge.share.xmpp.odarah.org. 300 IN CNAME share-xmpp._acme-challenge.odarah.org.
@@ -32,6 +34,10 @@ sable.matrix.odarah.org. 3600 IN HTTPS 1 . alpn="h2"
 dav.odarah.org. 3600 IN A 15.235.184.173
 dav.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 dav.odarah.org. 3600 IN HTTPS 1 . alpn="h2"
+push.odarah.org. 3600 IN A 15.235.184.173
+push.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
+updates.push.odarah.org. 3600 IN A 15.235.184.173
+updates.push.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 cinny.matrix.odarah.org. 3600 IN A 15.235.184.173
 cinny.matrix.odarah.org. 3600 IN AAAA 2402:1f00:8000:800::46c6
 cinny.matrix.odarah.org. 3600 IN HTTPS 1 . alpn="h2"
