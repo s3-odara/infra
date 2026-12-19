@@ -26,6 +26,8 @@ in
     enableIPv6 = true;
     # Keep the resolver at the IPv4 bridge gateway, as expected by the UID
     # egress policies. It can still return AAAA records over IPv4.
+    # Without waiting for IPv4, network-online can precede DNS setup.
+    dhcpcd.wait = lib.mkDefault "ipv4";
     dhcpcd.extraConfig = ''
       nooption dhcp6_name_servers,dhcp6_domain_search
       nooption nd_rdnss,nd_dnssl
