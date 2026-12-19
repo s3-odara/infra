@@ -58,8 +58,8 @@ pub fn read_credential(name: &str) -> Result<String> {
 
 /// Write a single newline-delimited JSON message.
 pub fn write_json_line<T: Serialize>(writer: &mut impl Write, value: &T) -> io::Result<()> {
-    let mut encoded = serde_json::to_vec(value)
-        .map_err(|e| io::Error::new(ErrorKind::InvalidData, e))?;
+    let mut encoded =
+        serde_json::to_vec(value).map_err(|e| io::Error::new(ErrorKind::InvalidData, e))?;
     encoded.push(b'\n');
     writer.write_all(&encoded)?;
     writer.flush()

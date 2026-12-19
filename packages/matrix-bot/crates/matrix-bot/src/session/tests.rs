@@ -52,10 +52,15 @@ async fn saved_keys(path: &Path) -> Option<IdentityKeys> {
 }
 
 fn key_response(keys: Option<IdentityKeys>) -> Value {
-    let devices = keys.map(|keys| json!({"DEVICE": {
-        "user_id": "@bot:example.com", "device_id": "DEVICE", "algorithms": [], "signatures": {},
-        "keys": {"ed25519:DEVICE": keys.ed25519.to_base64(), "curve25519:DEVICE": keys.curve25519.to_base64()}
-    }})).unwrap_or_else(|| json!({}));
+    let devices = keys.map_or_else(
+        || json!({}),
+        |keys| {
+            json!({"DEVICE": {
+                "user_id": "@bot:example.com", "device_id": "DEVICE", "algorithms": [], "signatures": {},
+                "keys": {"ed25519:DEVICE": keys.ed25519.to_base64(), "curve25519:DEVICE": keys.curve25519.to_base64()}
+            }})
+        },
+    );
     json!({"device_keys": {"@bot:example.com": devices}})
 }
 
@@ -282,8 +287,7 @@ async fn initialize_with_password(
     read_password: impl FnOnce() -> Result<String>,
 ) -> Result<()> {
     let http = test_http();
-    let prepared =
-        PreparedSession::prepare(StartupMode::Initialize, path.to_path_buf()).unwrap();
+    let prepared = PreparedSession::prepare(StartupMode::Initialize, path.to_path_buf()).unwrap();
     tokio::time::timeout(
         Duration::from_secs(15),
         prepared.initialize(&http, &server.url, session(), read_password),

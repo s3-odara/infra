@@ -79,7 +79,11 @@ function App() {
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, { cache: 'no-store' });
       if (!res.ok) {
-        showStatus('通話が見つかりません', 'この通話リンクは無効か、すでに閉鎖されています。', '再確認');
+        showStatus(
+          '通話が見つかりません',
+          'この通話リンクは無効か、すでに閉鎖されています。',
+          '再確認',
+        );
         return;
       }
       const data = (await res.json()) as { name?: string };
@@ -115,10 +119,11 @@ function App() {
     await devices.refresh();
   };
 
+  const { setSpeakerMuted } = devices;
   const handleDisconnected = useCallback(() => {
-    devices.setSpeakerMuted(false);
+    setSpeakerMuted(false);
     showStatus('通話から退出しました', '', '再参加');
-  }, [devices.setSpeakerMuted, showStatus]);
+  }, [setSpeakerMuted, showStatus]);
 
   return (
     <main class={`app${phase.kind === 'call' ? ' in-call' : ''}`}>
@@ -180,12 +185,13 @@ function PrejoinView({
     setHasPreview(false);
   };
 
+  const { acquireCameraStream } = devices;
+  const cameraId = devices.selected.videoinput;
   useEffect(() => {
     if (!camEnabled || joining) return;
     let cancelled = false;
 
-    devices
-      .acquireCameraStream(devices.selected.videoinput)
+    acquireCameraStream(cameraId)
       .then((s) => {
         if (cancelled) {
           stopStream(s);
@@ -206,7 +212,7 @@ function PrejoinView({
       cancelled = true;
       releasePreview();
     };
-  }, [camEnabled, joining, devices.selected.videoinput, devices.acquireCameraStream]);
+  }, [camEnabled, joining, cameraId, acquireCameraStream]);
 
   const toggleMic = async () => {
     setError('');

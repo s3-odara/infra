@@ -11,6 +11,7 @@ use tokio::{
     net::UnixStream,
 };
 
+/// The `max_bytes` limit includes the newline, if present.
 pub async fn read_json_line_async<T: DeserializeOwned>(
     reader: &mut (impl AsyncBufRead + Unpin),
     max_bytes: usize,
@@ -30,8 +31,8 @@ pub async fn write_json_line_async<T: Serialize>(
     writer: &mut (impl AsyncWrite + Unpin),
     value: &T,
 ) -> io::Result<()> {
-    let mut encoded = serde_json::to_vec(value)
-        .map_err(|e| io::Error::new(ErrorKind::InvalidData, e))?;
+    let mut encoded =
+        serde_json::to_vec(value).map_err(|e| io::Error::new(ErrorKind::InvalidData, e))?;
     encoded.push(b'\n');
     writer.write_all(&encoded).await?;
     writer.flush().await
@@ -60,6 +61,7 @@ pub async fn send_json_rpc<Req: Serialize, Resp: DeserializeOwned>(
     .with_context(|| format!("IPC request to {} timed out", socket_path.display()))?
 }
 
+/// Read one JSON message without sending a request.
 pub async fn recv_json_line<Resp: DeserializeOwned>(
     socket_path: &Path,
     max_response_bytes: usize,

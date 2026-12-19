@@ -9,8 +9,7 @@ const textDecoder = new TextDecoder();
 function isIOSDevice(): boolean {
   const { userAgent, maxTouchPoints } = navigator;
   return (
-    /iPhone|iPad|iPod/.test(userAgent) ||
-    (userAgent.includes('Macintosh') && maxTouchPoints > 1)
+    /iPhone|iPad|iPod/.test(userAgent) || (userAgent.includes('Macintosh') && maxTouchPoints > 1)
   );
 }
 

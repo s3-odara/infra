@@ -3,7 +3,7 @@ use std::{
     fs,
     io::Write,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
 
@@ -61,36 +61,36 @@ impl CallStore {
         })
     }
 
+    fn lock(&self) -> MutexGuard<'_, ManagedCalls> {
+        self.calls.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn snapshot(&self) -> ManagedCalls {
-        self.calls.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.lock().clone()
     }
 
     fn get_active(&self, room_id: &str, now: u64) -> Option<ManagedCall> {
-        self.calls
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        self.lock()
             .get(room_id)
             .filter(|call| !call.is_expired(now))
             .cloned()
     }
 
     fn active_count(&self, now: u64) -> usize {
-        self.calls
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        self.lock()
             .values()
             .filter(|call| !call.is_expired(now))
             .count()
     }
 
     fn insert(&self, room_id: String, call: ManagedCall) -> Result<()> {
-        let mut calls = self.calls.lock().unwrap_or_else(|e| e.into_inner());
+        let mut calls = self.lock();
         calls.insert(room_id, call);
         self.save(&calls)
     }
 
     fn remove(&self, room_id: &str) -> Result<Option<ManagedCall>> {
-        let mut calls = self.calls.lock().unwrap_or_else(|e| e.into_inner());
+        let mut calls = self.lock();
         let Some(removed) = calls.remove(room_id) else {
             return Ok(None);
         };
@@ -277,8 +277,7 @@ mod tests {
         let err = service
             .create("Overflow")
             .await
-            .err()
-            .expect("should reject when active calls reach limit");
+            .expect_err("should reject when active calls reach limit");
         assert!(err.to_string().contains("active call limit"));
     }
 }
