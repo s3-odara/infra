@@ -115,10 +115,11 @@ function App() {
     await devices.refresh();
   };
 
+  const { setSpeakerMuted } = devices;
   const handleDisconnected = useCallback(() => {
-    devices.setSpeakerMuted(false);
+    setSpeakerMuted(false);
     showStatus('通話から退出しました', '', '再参加');
-  }, [devices.setSpeakerMuted, showStatus]);
+  }, [setSpeakerMuted, showStatus]);
 
   return (
     <main class={`app${phase.kind === 'call' ? ' in-call' : ''}`}>
@@ -180,12 +181,13 @@ function PrejoinView({
     setHasPreview(false);
   };
 
+  const { acquireCameraStream } = devices;
+  const cameraId = devices.selected.videoinput;
   useEffect(() => {
     if (!camEnabled || joining) return;
     let cancelled = false;
 
-    devices
-      .acquireCameraStream(devices.selected.videoinput)
+    acquireCameraStream(cameraId)
       .then((s) => {
         if (cancelled) {
           stopStream(s);
@@ -206,7 +208,7 @@ function PrejoinView({
       cancelled = true;
       releasePreview();
     };
-  }, [camEnabled, joining, devices.selected.videoinput, devices.acquireCameraStream]);
+  }, [camEnabled, joining, cameraId, acquireCameraStream]);
 
   const toggleMic = async () => {
     setError('');
