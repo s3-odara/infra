@@ -79,7 +79,11 @@ function App() {
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, { cache: 'no-store' });
       if (!res.ok) {
-        showStatus('通話が見つかりません', 'この通話リンクは無効か、すでに閉鎖されています。', '再確認');
+        showStatus(
+          '通話が見つかりません',
+          'この通話リンクは無効か、すでに閉鎖されています。',
+          '再確認',
+        );
         return;
       }
       const data = (await res.json()) as { name?: string };
