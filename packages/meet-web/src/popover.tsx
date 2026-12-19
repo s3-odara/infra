@@ -1,9 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-export function usePopover<T extends HTMLElement = HTMLElement>(options?: {
-  onOpen?: () => void;
-}) {
+export function usePopover<T extends HTMLElement = HTMLElement>(options?: { onOpen?: () => void }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<T | null>(null);

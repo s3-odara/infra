@@ -17,7 +17,7 @@ mod tests {
     fn roundtrips_invite_ipc_response() {
         let res = InviteResponse::Ok {
             token: "abc".to_owned(),
-            expiry_ms: 123456,
+            expiry_ms: 123_456,
         };
         let encoded = serde_json::to_string(&res).unwrap();
         assert_eq!(

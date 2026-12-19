@@ -6,5 +6,8 @@ buildGoModule {
   src = ./.;
   vendorHash = "sha256-YuQTOwrnkvn8GwrkBsGXPSpuhF7cZgr3CysFKipCshI=";
   env.CGO_ENABLED = "0";
+  preCheck = ''
+    go vet ./...
+  '';
   meta.mainProgram = "nix-store-dedup";
 }

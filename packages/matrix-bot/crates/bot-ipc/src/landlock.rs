@@ -80,10 +80,7 @@ pub fn confine(policy: &LandlockPolicy) -> Result<()> {
 
     for dir in &policy.unix_connect_dirs {
         let fd = PathFd::new(dir).with_context(|| {
-            format!(
-                "open Unix socket directory for Landlock: {}",
-                dir.display()
-            )
+            format!("open Unix socket directory for Landlock: {}", dir.display())
         })?;
         ruleset = ruleset
             .add_rule(PathBeneath::new(fd, AccessFs::ResolveUnix))

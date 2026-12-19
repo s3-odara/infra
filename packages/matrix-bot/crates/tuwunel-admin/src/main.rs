@@ -127,9 +127,7 @@ fn create_registration_token(api_addr: SocketAddr, admin_token: &str) -> Result<
 
 fn prune_expired_media(api_addr: SocketAddr, admin_token: &str) -> Result<u64> {
     let cutoff_ms = now_ms().saturating_sub(MEDIA_RETENTION_SECS * 1000);
-    let path = format!(
-        "/_synapse/admin/v1/media/delete?before_ts={cutoff_ms}&keep_profiles=true"
-    );
+    let path = format!("/_synapse/admin/v1/media/delete?before_ts={cutoff_ms}&keep_profiles=true");
     let json = post_admin_json(api_addr, admin_token, &path, &json!({}), PRUNE_HTTP_TIMEOUT)?;
     json.get("total")
         .and_then(Value::as_u64)

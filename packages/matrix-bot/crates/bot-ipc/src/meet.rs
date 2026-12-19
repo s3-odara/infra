@@ -71,7 +71,10 @@ mod tests {
         assert!(!is_valid_room_id("../etc/passwd123456"));
         assert_eq!(validate_participant_name("  Alice  "), Ok("Alice"));
         assert_eq!(validate_participant_name("   "), Err(NameError::Empty));
-        assert_eq!(validate_participant_name("bad\nname"), Err(NameError::Invalid));
+        assert_eq!(
+            validate_participant_name("bad\nname"),
+            Err(NameError::Invalid)
+        );
         assert_eq!(validate_call_name("  Weekly call  "), Ok("Weekly call"));
         assert_eq!(validate_call_name("   "), Err(NameError::Empty));
         assert_eq!(validate_call_name("bad\nname"), Err(NameError::Invalid));

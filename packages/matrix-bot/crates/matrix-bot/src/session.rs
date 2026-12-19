@@ -77,7 +77,7 @@ fn check_session(whoami: &WhoAmI, session: &MatrixSession) -> Result<()> {
     Ok(())
 }
 
-fn server_keys(response: KeyQuery, session: &MatrixSession) -> Result<Option<IdentityKeys>> {
+fn server_keys(response: &KeyQuery, session: &MatrixSession) -> Result<Option<IdentityKeys>> {
     ensure!(
         response.failures.is_empty(),
         "device-key query reported failures"
@@ -118,7 +118,7 @@ async fn query_keys(
         .error_for_status()?
         .json::<KeyQuery>()
         .await?;
-    server_keys(response, session)
+    server_keys(&response, session)
 }
 
 fn check_keys(local: &IdentityKeys, server: &IdentityKeys) -> Result<()> {
@@ -160,7 +160,7 @@ pub(crate) struct PreparedSession {
 
 impl PreparedSession {
     /// Build the SDK HTTP client and SQLite pool config (probing CPU count via
-    /// num_cpus) before Landlock confinement.
+    /// `num_cpus`) before Landlock confinement.
     pub(crate) fn prepare(mode: StartupMode, store_path: PathBuf) -> Result<Self> {
         let mut builder = reqwest::Client::builder()
             .no_proxy()

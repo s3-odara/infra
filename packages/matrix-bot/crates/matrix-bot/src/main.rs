@@ -384,9 +384,7 @@ fn main() -> Result<()> {
     std::fs::create_dir_all(&state_dir)
         .with_context(|| format!("ensure state directory {}", state_dir.display()))?;
 
-    let worker_threads = std::thread::available_parallelism()
-        .map(usize::from)
-        .unwrap_or(1);
+    let worker_threads = std::thread::available_parallelism().map_or(1, usize::from);
 
     let direct_http = reqwest::Client::builder()
         .no_proxy()
@@ -478,7 +476,11 @@ async fn run(
                 RoomState::Invited => {
                     room.join().await.context("join invited control room")?;
                     client
-                        .sync_once(SyncSettings::default().filter(filter).timeout(Duration::ZERO))
+                        .sync_once(
+                            SyncSettings::default()
+                                .filter(filter)
+                                .timeout(Duration::ZERO),
+                        )
                         .await
                         .context("sync after joining control room")?;
                     if !is_expected_dm(&room).await? {
@@ -555,7 +557,10 @@ mod tests {
         );
         assert!(matches!(parse_command("call create"), Some(Err(_))));
         assert!(matches!(parse_command("call create   "), Some(Err(_))));
-        assert!(matches!(parse_command("call create bad\nname"), Some(Err(_))));
+        assert!(matches!(
+            parse_command("call create bad\nname"),
+            Some(Err(_))
+        ));
         assert_eq!(
             parse_command("call close AbCdEfGhIjKlMnOpQrStUv"),
             Some(Ok(Command::CallClose("AbCdEfGhIjKlMnOpQrStUv")))

@@ -340,11 +340,7 @@ export function CallView({
     if (tile.kind === 'screen') {
       const { participant, track } = tile;
       return (
-        <div
-          key={tile.id}
-          class="tile is-screen is-clickable"
-          onClick={() => toggleFocus(tile.id)}
-        >
+        <div key={tile.id} class="tile is-screen is-clickable" onClick={() => toggleFocus(tile.id)}>
           <TrackVideo track={track} muted={participant === lp} />
           <div class="tile-label">
             <span>{participant.name || participant.identity} の画面</span>
@@ -390,7 +386,10 @@ export function CallView({
     devices.setSpeakerMuted((m) => !m);
   };
 
-  const toggleTrack = async (action: () => Promise<unknown>, kind?: 'audioinput' | 'videoinput') => {
+  const toggleTrack = async (
+    action: () => Promise<unknown>,
+    kind?: 'audioinput' | 'videoinput',
+  ) => {
     await action().catch(() => {});
     bump(null);
     if (kind && !devices.devices[kind].some((d) => d.label)) {
@@ -398,8 +397,7 @@ export function CallView({
     }
   };
 
-  const chatLabel =
-    chat.unreadCount > 0 ? `チャット（${chat.unreadCount}件の未読）` : 'チャット';
+  const chatLabel = chat.unreadCount > 0 ? `チャット（${chat.unreadCount}件の未読）` : 'チャット';
 
   return (
     <section
@@ -426,7 +424,8 @@ export function CallView({
       {e2eeError && (
         <div class="call-banner" role="alert">
           <span>
-            暗号化エラーが発生しました。招待リンクの暗号化鍵（# 以降）が一致しているか確認してください。
+            暗号化エラーが発生しました。招待リンクの暗号化鍵（#
+            以降）が一致しているか確認してください。
           </span>
         </div>
       )}
@@ -484,12 +483,7 @@ export function CallView({
         >
           {chat.unreadCount > 0 && <span class="unread-badge">{chat.unreadCount}</span>}
         </MediaButton>
-        <MediaButton
-          icon="icon-leave"
-          label="退室"
-          danger
-          onClick={() => void room.disconnect()}
-        />
+        <MediaButton icon="icon-leave" label="退室" danger onClick={() => void room.disconnect()} />
       </footer>
 
       <div hidden>
