@@ -74,18 +74,14 @@ fn match_route(path: &str) -> Route<'_> {
     let Some(rest) = path.strip_prefix("/api/rooms/") else {
         return Route::NotFound;
     };
-    let segments: Vec<&str> = rest.split('/').collect();
-    match segments.as_slice() {
-        [room_id] if is_valid_room_id(room_id) => Route::RoomInfo(room_id),
-        [room_id, "token"] if is_valid_room_id(room_id) => Route::IssueToken(room_id),
+    match rest.split_once('/') {
+        None if is_valid_room_id(rest) => Route::RoomInfo(rest),
+        Some((room_id, "token")) if is_valid_room_id(room_id) => Route::IssueToken(room_id),
         _ => Route::NotFound,
     }
 }
 
-async fn handle_http_request(
-    req: Request<Incoming>,
-    calls: CallService,
-) -> Response<Full<Bytes>> {
+async fn handle_http_request(req: Request<Incoming>, calls: CallService) -> Response<Full<Bytes>> {
     match tokio::time::timeout(HTTP_REQUEST_TIMEOUT, handle_http_inner(req, calls)).await {
         Ok(resp) => resp,
         Err(_) => error_response(StatusCode::REQUEST_TIMEOUT, "Request timed out"),
@@ -102,14 +98,11 @@ async fn handle_http_inner(req: Request<Incoming>, calls: CallService) -> Respon
             None => error_response(StatusCode::NOT_FOUND, "Room not found or closed"),
         },
         (&Method::POST, Route::IssueToken(room_id)) => {
-            let collected = match Limited::new(req.into_body(), MAX_HTTP_BODY_BYTES)
+            let Ok(collected) = Limited::new(req.into_body(), MAX_HTTP_BODY_BYTES)
                 .collect()
                 .await
-            {
-                Ok(collected) => collected,
-                Err(_) => {
-                    return error_response(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
-                }
+            else {
+                return error_response(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
             };
             let body: TokenRequest = match serde_json::from_slice(&collected.to_bytes()) {
                 Ok(body) => body,
@@ -281,11 +274,8 @@ async fn serve_control(
 async fn handle_control_client(stream: UnixStream, calls: CallService) {
     let (read_half, mut write_half) = stream.into_split();
     let mut reader = BufReader::new(read_half);
-    match read_json_line_async::<MeetControlRequest>(
-        &mut reader,
-        MEET_CONTROL_MAX_REQUEST_BYTES,
-    )
-    .await
+    match read_json_line_async::<MeetControlRequest>(&mut reader, MEET_CONTROL_MAX_REQUEST_BYTES)
+        .await
     {
         Ok(MeetControlRequest::CreateCall { name }) => {
             let response: CreateCallResponse = match validate_call_name(&name) {
@@ -333,9 +323,8 @@ fn main() -> Result<()> {
     let livekit_ws_url = env::var("LIVEKIT_WS_URL").context("LIVEKIT_WS_URL is not set")?;
     let livekit_api_key = env::var("LIVEKIT_API_KEY").context("LIVEKIT_API_KEY is not set")?;
     let livekit_api_secret = read_credential(CREDENTIAL_NAME)?;
-    let state_dir = PathBuf::from(
-        env::var("STATE_DIRECTORY").context("STATE_DIRECTORY is not set")?,
-    );
+    let state_dir =
+        PathBuf::from(env::var("STATE_DIRECTORY").context("STATE_DIRECTORY is not set")?);
 
     std::fs::create_dir_all(&state_dir)
         .with_context(|| format!("ensure state directory {}", state_dir.display()))?;
@@ -369,8 +358,8 @@ fn main() -> Result<()> {
         let http_listener = TcpListener::bind(listen_addr)
             .await
             .with_context(|| format!("bind meetd HTTP on {listen_addr}"))?;
-        let control_listener = UnixListener::from_std(control_listener)
-            .context("adopt meetd control UnixListener")?;
+        let control_listener =
+            UnixListener::from_std(control_listener).context("adopt meetd control UnixListener")?;
         eprintln!("meetd event=listening addr={listen_addr}");
 
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -479,9 +468,14 @@ mod tests {
         sock: &std::path::Path,
         req: &MeetControlRequest,
     ) -> Resp {
-        send_json_rpc(sock, req, MEET_CONTROL_MAX_RESPONSE_BYTES, Duration::from_secs(5))
-            .await
-            .unwrap()
+        send_json_rpc(
+            sock,
+            req,
+            MEET_CONTROL_MAX_RESPONSE_BYTES,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap()
     }
 
     #[tokio::test]
@@ -507,10 +501,13 @@ mod tests {
         let ctrl_listener = UnixListener::bind(&ctrl_sock).unwrap();
 
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let http_task = tokio::spawn(serve_http(http_listener, calls.clone(), shutdown_rx.clone()));
+        let http_task = tokio::spawn(serve_http(
+            http_listener,
+            calls.clone(),
+            shutdown_rx.clone(),
+        ));
         let ctrl_task = tokio::spawn(serve_control(ctrl_listener, calls.clone(), shutdown_rx));
 
-        // 1. Create call via control socket
         let created = control_rpc::<CreateCallResponse>(
             &ctrl_sock,
             &MeetControlRequest::CreateCall {
@@ -523,10 +520,13 @@ mod tests {
         assert!(is_valid_room_id(&room_id));
         assert!(created.expires_at_secs > now_secs());
 
-        // 2. Query room info & issue token via HTTP
-        let (status, body) = http_request(http_addr, "GET", &format!("/api/rooms/{room_id}"), None).await;
+        let (status, body) =
+            http_request(http_addr, "GET", &format!("/api/rooms/{room_id}"), None).await;
         assert_eq!(status, 200);
-        assert_eq!(serde_json::from_str::<serde_json::Value>(&body).unwrap()["name"], "Weekly");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).unwrap()["name"],
+            "Weekly"
+        );
 
         let (status, body) = http_request(
             http_addr,
@@ -547,21 +547,29 @@ mod tests {
         assert_eq!(claims["video"]["room"], format!("meet-{room_id}"));
         assert_eq!(claims["video"]["roomCreate"], false);
 
-        // 3. Invalid inputs & expired room
-        let (status, _) = http_request(http_addr, "GET", &format!("/api/rooms/{expired_id}"), None).await;
+        let (status, _) =
+            http_request(http_addr, "GET", &format!("/api/rooms/{expired_id}"), None).await;
         assert_eq!(status, 404);
         let (status, _) = http_request(
             http_addr,
             "POST",
             &format!("/api/rooms/{room_id}/token"),
-            Some(&format!(r#"{{"name":"{}"}}"#, "a".repeat(MAX_HTTP_BODY_BYTES + 128))),
+            Some(&format!(
+                r#"{{"name":"{}"}}"#,
+                "a".repeat(MAX_HTTP_BODY_BYTES + 128)
+            )),
         )
         .await;
         assert_eq!(status, 413);
-        let (status, _) = http_request(http_addr, "GET", &format!("/api/rooms/{room_id}/token"), None).await;
+        let (status, _) = http_request(
+            http_addr,
+            "GET",
+            &format!("/api/rooms/{room_id}/token"),
+            None,
+        )
+        .await;
         assert_eq!(status, 405);
 
-        // 4. Close call via control socket -> DeleteRoom + 404
         let closed: CloseCallResponse = control_rpc(
             &ctrl_sock,
             &MeetControlRequest::CloseCall {
@@ -576,7 +584,8 @@ mod tests {
                 livekit_deleted: true,
             }))
         );
-        let (status, _) = http_request(http_addr, "GET", &format!("/api/rooms/{room_id}"), None).await;
+        let (status, _) =
+            http_request(http_addr, "GET", &format!("/api/rooms/{room_id}"), None).await;
         assert_eq!(status, 404);
 
         let recorded = lk_requests.lock().await;
