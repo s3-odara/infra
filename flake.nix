@@ -139,6 +139,10 @@
           '';
           installPhase = ''mkdir -p "$out"'';
         });
+        meet-web-format = pkgs.runCommand "meet-web-format" { nativeBuildInputs = [ pkgs.oxfmt ]; } ''
+          oxfmt --config ${./packages/meet-web/.oxfmtrc.json} --check ${./packages/meet-web/src}
+          touch "$out"
+        '';
       };
 
       packages.x86_64-linux = {
