@@ -15,6 +15,7 @@
 			tls
 		}
 	}
+	@PUSH_LISTENER_OPTIONS@
 }
 
 (security_deny) {
@@ -35,13 +36,17 @@
 	}
 }
 
-(web_https) {
-	bind 127.0.0.1
-	import access_log
+(web_tls) {
 	tls /var/lib/acme/matrix.odarah.org/fullchain.pem /var/lib/acme/matrix.odarah.org/key.pem
 	# Clear the previous 30-day HTTP/3 advertisement during the transition.
 	header Alt-Svc clear
 	header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+}
+
+(web_https) {
+	bind 127.0.0.1
+	import access_log
+	import web_tls
 }
 
 (upstream_response_timeout) {

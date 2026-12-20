@@ -76,27 +76,27 @@ run "plan" {
   }
 
   assert {
-    condition = !contains(keys(local.guests), "radicale") || try(
-      length(local.guests.radicale.public_ports) == 0 &&
-      length(incus_network_acl.guest["radicale"].ingress) == 1 &&
-      alltrue([
-        for rule in incus_network_acl.guest["radicale"].ingress :
-        rule.action == "allow" &&
-        rule.protocol == "tcp" &&
-        rule.destination_port == "5232" &&
-        toset(split(",", rule.source)) == toset([
-          "${local.guests.nginx.ipv4}/32",
-          "${local.guests.nginx.ipv6}/128",
-        ])
-      ]),
-      false,
-    )
-    error_message = "Radicale must accept only TCP 5232 from nginx, with no public forwards."
+    condition = alltrue([
+      for name, ports in { radicale = ["5232"], push = ["8080", "8082", "8083"] } : try(
+        length(local.guests[name].public_ports) == 0 &&
+        toset([for rule in incus_network_acl.guest[name].ingress : rule.destination_port]) == toset(ports) &&
+        alltrue([
+          for rule in incus_network_acl.guest[name].ingress :
+          rule.action == "allow" && rule.state == "enabled" && rule.protocol == "tcp" &&
+          toset(split(",", rule.source)) == toset([
+            "${local.guests.nginx.ipv4}/32",
+            "${local.guests.nginx.ipv6}/128",
+          ])
+        ]),
+        false,
+      ) if contains(keys(local.guests), name)
+    ])
+    error_message = "Radicale and Push must accept only their service ports over TCP from nginx, with no public forwards."
   }
 
   assert {
     # Compare both families against the same host-ID ranges in the planned ACL.
-    # In particular, hosts 17 and 19 are denied but Radicale at 18 is not.
+    # Radicale at 18 is allowed; Push at 19 is also allowed where deployed.
     condition = !contains(keys(local.guests), "radicale") || try(
       local.guests.radicale.ipv4 == cidrhost(local.network_ipv4, 18) && alltrue([
         for network in [local.network_ipv4, local.network_ipv6] :
@@ -110,13 +110,31 @@ run "plan" {
             )
           ] if rule.action == "drop" && rule.state == "enabled"
           ])) == toset([
-          for bounds in [[0, 0], [2, 9], [12, 13], [16, 17], [19, -1]] :
+          for bounds in [[0, 0], [2, 9], [12, 13], [16, 17], [contains(keys(local.guests), "push") ? 20 : 19, -1]] :
           bounds[0] == bounds[1] ? cidrhost(network, bounds[0]) : "${cidrhost(network, bounds[0])}-${cidrhost(network, bounds[1])}"
         ])
       ]),
       false,
     )
     error_message = "nginx must drop the bridge complement and leave permitted peers such as Radicale reachable over IPv4 and IPv6."
+  }
+
+  assert {
+    condition = !contains(keys(local.guests), "push") || try(
+      toset(local.guest_allowed_bridge_ids["push"]) == toset([1, local.guests.nginx.host_id]) &&
+      toset(local.guest_bridge_denied_egress["push"].ipv4) == toset([
+        for rule in incus_network_acl.guest["push"].egress : rule.destination
+        if rule.action == "drop" && rule.state == "enabled" &&
+        contains(local.guest_bridge_denied_egress["push"].ipv4, rule.destination)
+      ]) &&
+      anytrue([
+        for rule in incus_network_acl.guest["nginx"].ingress :
+        rule.action == "allow" && rule.state == "enabled" && rule.protocol == "tcp" &&
+        rule.destination_port == "443" && rule.source == null && rule.destination == null
+      ]),
+      false,
+    )
+    error_message = "Push must reach the existing nginx HTTPS ingress while other bridge peers remain blocked."
   }
 
   assert {
