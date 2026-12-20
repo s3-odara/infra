@@ -45,7 +45,6 @@ in
           "csi_battery_saver"
           "csi_muc_priorities"
           "track_muc_joins"
-          "unified_push"
         ];
       }).overrideAttrs
         (old: {
@@ -122,9 +121,6 @@ in
             "SCRAM-SHA-1", "SCRAM-SHA-1-PLUS", "SCRAM-SHA-256",
           }
           admins = { "admin@xmpp.odarah.org" }
-          unified_push_acl = {
-            "xmpp.odarah.org";
-          }
           contact_info = {
             admin = { "xmpp:odara@xmpp.odarah.org" };
             abuse = { "xmpp:odara@xmpp.odarah.org" };
@@ -202,7 +198,6 @@ in
       "net_multiplex"
       "track_muc_joins"
       "turn_external"
-      "unified_push"
     ];
 
     extraConfig = ''
