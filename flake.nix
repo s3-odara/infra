@@ -123,22 +123,10 @@
         inherit (pkgs.infra)
           audit-alerts
           matrix-bot
+          meet-web
           nix-store-dedup
           web-client-html
           ;
-        matrix-bot-lints = pkgs.infra.matrix-bot.overrideAttrs (old: {
-          pname = "matrix-bot-lints";
-          nativeBuildInputs = old.nativeBuildInputs ++ [
-            pkgs.rustPackages.clippy
-            pkgs.rustPackages.rustfmt
-          ];
-          doCheck = false;
-          buildPhase = ''
-            cargo fmt --all -- --check
-            cargo clippy --workspace --all-targets --locked --offline
-          '';
-          installPhase = ''mkdir -p "$out"'';
-        });
         meet-web-format = pkgs.runCommand "meet-web-format" { nativeBuildInputs = [ pkgs.oxfmt ]; } ''
           oxfmt --config ${./packages/meet-web/.oxfmtrc.json} --check ${./packages/meet-web/src}
           touch "$out"
@@ -163,6 +151,7 @@
           audit-alerts
           eturnal
           matrix-bot
+          meet-web
           nix-store-dedup
           web-client-html
           ;
