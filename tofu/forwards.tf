@@ -30,13 +30,3 @@ resource "incus_network_forward" "public" {
     }
   ]
 }
-
-moved {
-  from = incus_network_forward.public
-  to   = incus_network_forward.public["ipv4"]
-}
-
-moved {
-  from = incus_network_forward.public_ipv6
-  to   = incus_network_forward.public["ipv6"]
-}

@@ -49,7 +49,7 @@ in
     matrixPushGateway = gatewayPackage;
   };
 
-  # nginx dispatches this source IP and SNI to its internal push listener.
+  # nginx restricts this source IP to the push endpoint SNI.
   # Keep the public hostname for SNI and certificate verification.
   networking.hosts.${nginxAddress} = [ endpointHost ];
 

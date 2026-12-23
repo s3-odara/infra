@@ -32,6 +32,7 @@
         "knot",
         "nginx",
         "prosody",
+        "push",
         "radicale",
         "rtc",
         "tuwunel"
@@ -48,6 +49,7 @@
         "knot",
         "nginx",
         "prosody",
+        "push",
         "radicale",
         "rtc",
         "tuwunel"
