@@ -1,9 +1,12 @@
 {
   aws-lc,
   cacert,
+  clippy,
   pkg-config,
   rustPlatform,
+  rustfmt,
   sqlite,
+  stdenv,
 }:
 
 rustPlatform.buildRustPackage {
@@ -18,5 +21,21 @@ rustPlatform.buildRustPackage {
     sqlite
   ];
   # reqwest loads system roots when constructing even an HTTP-only test client.
-  nativeCheckInputs = [ cacert ];
+  nativeCheckInputs = [
+    cacert
+    clippy
+    rustfmt
+  ];
+  preCheck = ''
+    cargo fmt --all -- --check
+    cargo clippy \
+      -j "$NIX_BUILD_CORES" \
+      --workspace \
+      --all-targets \
+      --locked \
+      --offline \
+      --profile "$cargoCheckType" \
+      --target ${stdenv.hostPlatform.rust.rustcTargetSpec} \
+      -- -D warnings
+  '';
 }

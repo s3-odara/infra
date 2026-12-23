@@ -6,8 +6,8 @@
 }:
 
 let
-  webClientHtml = pkgs.callPackage ../../packages/web-client-html/package.nix { };
-  meetWebUncompressed = pkgs.callPackage ../../packages/meet-web/package.nix { };
+  webClientHtml = pkgs.infra.web-client-html;
+  meetWebUncompressed = pkgs.infra.meet-web;
 
   # Fixed styles injected by react-colorful and the patched drag-and-drop fix.
   # PDF.js only injects a font stylesheet when document.fonts is unavailable;

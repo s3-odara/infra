@@ -13,7 +13,7 @@
 | `topology.json` | `flake.nix`（`nixosConfigurations.<HOST>` / `<HOST>-<GUEST>` を生成）、`modules/topology.nix`、`tofu/`、`cloudflare/r2-archives.tf`、`scripts/guest-list.sh`、CI | `guests.<GUEST>.monthly_archive` と `infra.guest.backup.enable` が食い違うと Nix 評価が assertion で落ちる。`monthly_archive: true` のゲストだけ R2 バケットが作られる。 |
 | `modules/certificates.nix` | ACME 証明書 SAN、Knot の RFC2136 更新許可オーナー、ホスト CT 監視の SPKI ピン | ドメイン追加や鍵再生成時はここを更新する。 |
 | `cachix.json` | Nix substituter（`modules/cachix.nix`）、GitHub Actions 変数（`github/main.tf`） | キャッシュ切替時に編集する。 |
-| `non-public-ipv4.json` / `non-public-ipv6.json` | ゲスト nftables egress、Incus Network ACL（`tofu/acls.tf`） | 外部宛先から除外する特殊用途アドレス。IPv6 の ULA とリンクローカルは ACL で別扱い。 |
+| `non-public-ipv4.json` / `non-public-ipv6.json` | `modules/non-public-ips.nix`（ゲスト nftables egress、ホスト Unbound）、Incus Network ACL（`tofu/acls.tf`） | 外部宛先から除外する特殊用途アドレス。IPv6 は `2000::/3` のみを外部許可し、ULA・リンクローカル・マルチキャストは ACL と Unbound で別扱い。 |
 | `secrets/**/recipient.txt` | `.sops.yaml`（`just regenerate-sops` で生成）、ゲスト月次バックアップ暗号化（`modules/guest/secrets.nix` / `backup.nix`） | `.sops.yaml` は手動編集しない。`just check` で差分を検知する。 |
 
 ## 権限・ビルド・分離の方針

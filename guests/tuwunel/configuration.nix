@@ -340,6 +340,7 @@ in
       mode = "stop-service";
       unit = "matrix-bot.service";
     };
+    # /var/lib/meetd holds only ephemeral call metadata (max 12h TTL) and is excluded intentionally.
     daily = {
       paths = [
         backupDirectory
@@ -431,7 +432,8 @@ in
     description = "Encrypted Matrix access and call bot";
     wantedBy = [ "multi-user.target" ];
     partOf = [ "tuwunel.service" ];
-    # Requires= would cancel the bot's start instead of letting it retry.
+    # Requires= would cancel the bot's start instead of letting Restart=on-failure retry;
+    # Landlock cannot add socket dirs after confinement, so missing dirs fail fast and retry.
     wants = [
       "tuwunel.service"
       "network-online.target"
@@ -450,6 +452,7 @@ in
       config.sops.secrets.matrix_bot_control_room_id.path
     ];
     environment = {
+      MATRIX_HOMESERVER_ADDR = tuwunelLocalAddr;
       INVITE_HELPER_SOCKET = "/run/tuwunel-admin/invite.sock";
       MEETD_CONTROL_SOCKET = "/run/meetd/control.sock";
     };

@@ -87,7 +87,7 @@ done
 
 ## UnifiedPush（`push` ゲスト）
 
-Sunup の接続先は `https://push.odarah.org`。通知の送信先と Matrix Gateway は `https://updates.push.odarah.org`。Push ゲストからの配送は nginx の既存 HTTPS 入口を経由し、送信元 IP と SNI で内部の配送専用リスナー（`127.0.0.1:8448`）に分離する。このリスナーには配信用の `POST /wpush/*` だけを置き、公開側にサイトやルートを追加しても Push ゲストから到達できる範囲が広がらないようにする。購読と未配信通知は Valkey に永続化するが、バックアップは構成していない。
+Sunup の接続先は `https://push.odarah.org`。通知の送信先と Matrix Gateway は `https://updates.push.odarah.org`。Push ゲストからの配送は nginx の既存 HTTPS 入口を経由し、送信元 IP と SNI で `updates.push.odarah.org` のみを Caddy（`127.0.0.1:8447`）へ転送する。Caddy 側は `strict_sni_host on` で SNI と `Host` の不一致を 421 で拒否して他サイトへの到達を防ぎつつ、`POST /_matrix/push/v1/notify` は Tuwunel 以外を 403 で遮断する。購読と未配信通知は Valkey に永続化するが、バックアップは構成していない。
 
 ## Matrix bot（`@invite-bot`）の初期設定
 
@@ -104,6 +104,7 @@ printf '%s\n' "$pw" | incus exec tuwunel -- sh -c '
   exec systemd-run --wait --pipe \
     -p User=matrix-bot -p Group=matrix-bot \
     -p StateDirectory=matrix-bot -p PrivateTmp=true \
+    -E MATRIX_HOMESERVER_ADDR=127.0.0.1:8008 \
     -p LoadCredential=matrix-bot-access-token:/run/secrets/matrix_bot_access_token \
     -p LoadCredential=matrix-bot-device-id:/run/secrets/matrix_bot_device_id \
     "$bot" --initialize-crypto-store

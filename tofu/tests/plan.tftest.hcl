@@ -89,16 +89,17 @@ run "plan" {
           ])
         ]),
         false,
-      ) if contains(keys(local.guests), name)
+      )
     ])
     error_message = "Radicale and Push must accept only their service ports over TCP from nginx, with no public forwards."
   }
 
   assert {
     # Compare both families against the same host-ID ranges in the planned ACL.
-    # Radicale at 18 is allowed; Push at 19 is also allowed where deployed.
-    condition = !contains(keys(local.guests), "radicale") || try(
-      local.guests.radicale.ipv4 == cidrhost(local.network_ipv4, 18) && alltrue([
+    # Radicale at 18 and Push at 19 are allowed on every host.
+    condition = try(
+      local.guests.radicale.ipv4 == cidrhost(local.network_ipv4, 18) &&
+      local.guests.push.ipv4 == cidrhost(local.network_ipv4, 19) && alltrue([
         for network in [local.network_ipv4, local.network_ipv6] :
         toset(flatten([
           for rule in incus_network_acl.guest["nginx"].egress : [
@@ -110,17 +111,17 @@ run "plan" {
             )
           ] if rule.action == "drop" && rule.state == "enabled"
           ])) == toset([
-          for bounds in [[0, 0], [2, 9], [12, 13], [16, 17], [contains(keys(local.guests), "push") ? 20 : 19, -1]] :
+          for bounds in [[0, 0], [2, 9], [12, 13], [16, 17], [20, -1]] :
           bounds[0] == bounds[1] ? cidrhost(network, bounds[0]) : "${cidrhost(network, bounds[0])}-${cidrhost(network, bounds[1])}"
         ])
       ]),
       false,
     )
-    error_message = "nginx must drop the bridge complement and leave permitted peers such as Radicale reachable over IPv4 and IPv6."
+    error_message = "nginx must drop the bridge complement and leave permitted peers such as Radicale and Push reachable over IPv4 and IPv6."
   }
 
   assert {
-    condition = !contains(keys(local.guests), "push") || try(
+    condition = try(
       toset(local.guest_allowed_bridge_ids["push"]) == toset([1, local.guests.nginx.host_id]) &&
       toset(local.guest_bridge_denied_egress["push"].ipv4) == toset([
         for rule in incus_network_acl.guest["push"].egress : rule.destination
@@ -227,14 +228,17 @@ run "plan" {
   }
 
   assert {
-    condition = alltrue([
-      for acl in values(incus_network_acl.guest) : anytrue([
-        for rule in acl.egress :
-        rule.action == "drop" && rule.state == "enabled" && contains([null, ""], rule.protocol) &&
-        contains(split(",", rule.destination), "::fffe:0:0/95")
-      ])
-    ])
-    error_message = "Each Incus guest ACL must drop the enclosing IPv4-mapped IPv6 prefix without restricting the protocol."
+    condition = alltrue(flatten([
+      for acl in values(incus_network_acl.guest) : [
+        for probe in ["0000::/3", "64:ff9b::/96", "4000::/128", "8000::/128", "fec0::/128"] : anytrue([
+          for rule in acl.egress : anytrue([
+            for destination in split(",", rule.destination) :
+            strcontains(destination, "/") && try(cidrcontains(destination, probe), false)
+          ]) if rule.action == "drop" && rule.state == "enabled" && contains([null, ""], rule.protocol)
+        ])
+      ]
+    ]))
+    error_message = "Each Incus guest ACL must drop all non-global IPv6 ranges outside 2000::/3, ULA, link-local, and multicast."
   }
 
   assert {

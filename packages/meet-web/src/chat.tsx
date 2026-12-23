@@ -28,6 +28,7 @@ export function useChat(room: Room, open: boolean) {
   const openRef = useRef(open);
   openRef.current = open;
   const msgIdRef = useRef(0);
+  const sendingRef = useRef(false);
 
   const append = useCallback((sender: string, text: string, isSelf: boolean) => {
     const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -69,7 +70,8 @@ export function useChat(room: Room, open: boolean) {
 
   const send = useCallback(async (): Promise<boolean> => {
     const trimmed = draft.trim();
-    if (!trimmed) return false;
+    if (!trimmed || sendingRef.current) return false;
+    sendingRef.current = true;
     const lp = room.localParticipant;
     try {
       const payload = textEncoder.encode(JSON.stringify({ text: trimmed }));
@@ -79,6 +81,8 @@ export function useChat(room: Room, open: boolean) {
       return true;
     } catch {
       return false;
+    } finally {
+      sendingRef.current = false;
     }
   }, [room, draft, append]);
 
@@ -178,7 +182,7 @@ export function ChatPanel({
         class="chat-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (composingRef.current && isIOSDevice()) return;
+          if (composingRef.current) return;
           void onSend();
         }}
       >

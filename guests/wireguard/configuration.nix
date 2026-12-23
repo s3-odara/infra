@@ -7,12 +7,11 @@
 
 let
   topology = import ../../modules/topology.nix;
-  nonPublicIPv4 = import ../../modules/guest/non-public-ipv4.nix;
-  nonPublicIPv6 = builtins.fromJSON (builtins.readFile ../../non-public-ipv6.json);
+  nonPublicIPs = import ../../modules/non-public-ips.nix;
   systemdHardening = (import ../../modules/systemd-hardening.nix).service;
 
   # Use a separate ULA subnet from incusbr0; only the SNAT address leaves eth0.
-  tunnelIPv6Prefix = "fdc6:4b94:d364:2::";
+  tunnelIPv6Prefix = topology.ulaSubnetPrefix "2";
   tunnelIPv6 = id: "${tunnelIPv6Prefix}${toString id}";
   peer = id: publicKey: {
     inherit publicKey;
@@ -52,11 +51,11 @@ in
       content = ''
         set non_public_ipv4 {
           type ipv4_addr; flags interval;
-          elements = { ${lib.concatStringsSep ", " nonPublicIPv4} }
+          elements = { ${lib.concatStringsSep ", " nonPublicIPs.ipv4} }
         }
         set non_public_ipv6 {
           type ipv6_addr; flags interval;
-          elements = { ${lib.concatStringsSep ", " nonPublicIPv6} }
+          elements = { ${lib.concatStringsSep ", " nonPublicIPs.ipv6} }
         }
 
         chain input {

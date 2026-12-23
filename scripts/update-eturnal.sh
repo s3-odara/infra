@@ -13,6 +13,7 @@ git -C "$repo_root" ls-files --error-unmatch -- packages/eturnal/pins.json >/dev
 
 infra_log "Finding the latest eturnal release"
 version=$(gh release view --repo processone/eturnal --json tagName --jq .tagName)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || infra_fail "unexpected release tag: $version"
 # Eturnal release tags are currently unsigned. Trust is deliberately limited to
 # the official processone repository; GitHub resolves the release tag to the
 # commit that is pinned below.

@@ -18,7 +18,7 @@ tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' "$tm
   infra_fail "latest release is not a published stable release"
 [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || infra_fail "unexpected stable release tag: $tag"
 version=${tag#v}
-current_version=$(nix eval --raw --no-update-lock-file "path:$repo_root#sable.version")
+current_version=$(nix eval --raw --no-update-lock-file "git+file://$repo_root#sable.version")
 if [[ $version == "$current_version" ]]; then
   echo "Sable $version is already up to date."
   exit 0
@@ -55,6 +55,6 @@ infra_atomic_replace "$repo_root/flake.nix" awk -v url="$url" '
 
 infra_log "Building the configured Sable site"
 nix build --no-link --max-jobs 1 --cores 2 \
-  "path:$repo_root#nixosConfigurations.aracha-ovh-nginx.config.system.build.sable"
+  "git+file://$repo_root#nixosConfigurations.aracha-ovh-nginx.config.system.build.sable"
 
 git -C "$repo_root" diff --stat -p -- flake.nix flake.lock

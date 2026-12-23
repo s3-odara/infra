@@ -5,6 +5,7 @@ mod session;
 use std::{
     env,
     io::{self, IsTerminal},
+    net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -46,8 +47,6 @@ use matrix_sdk::{
 };
 use session::StartupMode;
 
-const HOMESERVER: &str = "http://127.0.0.1:8008";
-const HOMESERVER_PORT: u16 = 8008;
 const INVITE_BASE: &str = "https://cinny.matrix.odarah.org/register/matrix.odarah.org/?token=";
 const MEET_BASE: &str = "https://meet.odarah.org/r/";
 pub(crate) const INVITER: &str = "@odara:matrix.odarah.org";
@@ -359,6 +358,11 @@ fn main() -> Result<()> {
     let access_token = read_credential("matrix-bot-access-token")?;
     let device_id: OwnedDeviceId = read_credential("matrix-bot-device-id")?.into();
     let user_id: OwnedUserId = BOT_USER.parse().expect("static BOT_USER is valid");
+    let homeserver_addr: SocketAddr = env::var("MATRIX_HOMESERVER_ADDR")
+        .context("MATRIX_HOMESERVER_ADDR is not set")?
+        .parse()
+        .context("invalid MATRIX_HOMESERVER_ADDR (must be IP:port)")?;
+    let homeserver_url = format!("http://{homeserver_addr}");
     let state_dir =
         PathBuf::from(env::var("STATE_DIRECTORY").context("STATE_DIRECTORY is not set")?);
 
@@ -411,7 +415,7 @@ fn main() -> Result<()> {
     confine(&LandlockPolicy {
         rw_dirs: vec![state_dir, std::env::temp_dir()],
         unix_connect_dirs,
-        connect_tcp_ports: vec![HOMESERVER_PORT],
+        connect_tcp_ports: vec![homeserver_addr.port()],
         include_runtime_ro: true,
         ..Default::default()
     })?;
@@ -430,11 +434,18 @@ fn main() -> Result<()> {
         },
     };
 
-    runtime.block_on(run(mode, matrix_session, direct_http, prepared))
+    runtime.block_on(run(
+        mode,
+        homeserver_url,
+        matrix_session,
+        direct_http,
+        prepared,
+    ))
 }
 
 async fn run(
     mode: RunMode,
+    homeserver: String,
     matrix_session: MatrixSession,
     direct_http: reqwest::Client,
     prepared: session::PreparedSession,
@@ -442,7 +453,7 @@ async fn run(
     match mode {
         RunMode::Initialize => {
             prepared
-                .initialize(&direct_http, HOMESERVER, matrix_session, read_password)
+                .initialize(&direct_http, &homeserver, matrix_session, read_password)
                 .await
                 .context("Matrix session initialization failed")?;
             eprintln!("bot event=crypto_store_initialized");
@@ -450,7 +461,7 @@ async fn run(
         }
         RunMode::JoinControlRoom(target_room_id) => {
             let client = prepared
-                .restore(&direct_http, HOMESERVER, matrix_session)
+                .restore(&direct_http, &homeserver, matrix_session)
                 .await
                 .context("Matrix session safety check failed")?;
             let filter = build_server_sync_filter(&target_room_id);
@@ -497,7 +508,7 @@ async fn run(
         }
         RunMode::Restore(cfg) => {
             let client = prepared
-                .restore(&direct_http, HOMESERVER, matrix_session)
+                .restore(&direct_http, &homeserver, matrix_session)
                 .await
                 .context("Matrix session safety check failed")?;
             let server_filter = build_server_sync_filter(&cfg.control_room_id);
