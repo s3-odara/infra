@@ -44,6 +44,7 @@ function parseRoute(): { roomId: string | null; passphrase: string } {
 
 function App() {
   const devices = useDevices();
+  const { refresh, setSpeakerMuted } = devices;
   const [phase, setPhase] = useState<AppPhase>({
     kind: 'status',
     title: '確認中...',
@@ -116,10 +117,9 @@ function App() {
     document.title = `${resolvedName} - Odarah Meet`;
     sessionStorage.setItem('meet_display_name', displayName);
     setPhase({ kind: 'call', roomName: resolvedName, connected });
-    await devices.refresh();
+    await refresh();
   };
 
-  const { setSpeakerMuted } = devices;
   const handleDisconnected = useCallback(() => {
     setSpeakerMuted(false);
     showStatus('通話から退出しました', '', '再参加');
@@ -166,7 +166,13 @@ function PrejoinView({
   roomName: string;
   onJoin: (req: JoinRequest) => Promise<void>;
 }) {
-  const devices = useDevices();
+  const {
+    selected,
+    speakerMuted,
+    setSpeakerMuted,
+    requestMicrophonePermission,
+    acquireCameraStream,
+  } = useDevices();
   const [displayName, setDisplayName] = useState(
     () => sessionStorage.getItem('meet_display_name') ?? '',
   );
@@ -185,8 +191,7 @@ function PrejoinView({
     setHasPreview(false);
   };
 
-  const { acquireCameraStream } = devices;
-  const cameraId = devices.selected.videoinput;
+  const cameraId = selected.videoinput;
   useEffect(() => {
     if (!camEnabled || joining) return;
     let cancelled = false;
@@ -220,7 +225,7 @@ function PrejoinView({
       setMicEnabled(false);
       return;
     }
-    const granted = await devices.requestMicrophonePermission();
+    const granted = await requestMicrophonePermission();
     if (granted) {
       setMicEnabled(true);
     } else {
@@ -260,14 +265,14 @@ function PrejoinView({
           <MediaControlButtons
             micOn={micEnabled}
             camOn={camEnabled}
-            speakerMuted={devices.speakerMuted}
+            speakerMuted={speakerMuted}
             disabled={joining}
             onToggleMic={() => void toggleMic()}
             onToggleCam={() => {
               setError('');
               setCamEnabled((c) => !c);
             }}
-            onToggleSpeaker={() => devices.setSpeakerMuted((m) => !m)}
+            onToggleSpeaker={() => setSpeakerMuted((m) => !m)}
           />
         </div>
       </div>

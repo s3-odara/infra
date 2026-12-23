@@ -3,7 +3,7 @@ use std::{
     fs,
     io::Write,
     path::PathBuf,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
 
@@ -62,7 +62,7 @@ impl CallStore {
     }
 
     fn lock(&self) -> MutexGuard<'_, ManagedCalls> {
-        self.calls.lock().unwrap_or_else(PoisonError::into_inner)
+        self.calls.lock().expect("call store mutex poisoned")
     }
 
     fn snapshot(&self) -> ManagedCalls {
@@ -83,11 +83,11 @@ impl CallStore {
             .count()
     }
 
-    fn insert(&self, room_id: String, call: ManagedCall) -> Result<()> {
+    fn insert(&self, room_id: &str, call: ManagedCall) -> Result<()> {
         let mut calls = self.lock();
-        calls.insert(room_id.clone(), call);
+        calls.insert(room_id.to_owned(), call);
         if let Err(error) = self.save(&calls) {
-            calls.remove(&room_id);
+            calls.remove(room_id);
             return Err(error);
         }
         Ok(())
@@ -142,7 +142,7 @@ impl CallService {
     #[cfg(test)]
     pub(crate) fn insert_for_test(&self, room_id: &str, name: &str, created_at: u64) -> Result<()> {
         self.calls.insert(
-            room_id.to_owned(),
+            room_id,
             ManagedCall {
                 name: name.to_owned(),
                 created_at,
@@ -193,7 +193,7 @@ impl CallService {
             name: name.to_owned(),
             created_at,
         };
-        if let Err(error) = self.calls.insert(room_id.clone(), call) {
+        if let Err(error) = self.calls.insert(&room_id, call) {
             if let Err(cleanup_error) = self.livekit.delete_room(&room_id).await {
                 eprintln!(
                     "meetd failed to clean up LiveKit room {room_id} after state save error: {cleanup_error:#}"

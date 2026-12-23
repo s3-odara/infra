@@ -170,34 +170,34 @@ function RemoteAudioEl({ track, volume }: { track: RemoteAudioTrack; volume: num
   return <audio ref={ref} autoplay />;
 }
 
-function useRoomDeviceSync(room: Room, devices: DevicesApi) {
-  const audioInputRef = useRef(devices.selected.audioinput);
-  audioInputRef.current = devices.selected.audioinput;
+function useRoomDeviceSync(room: Room, { selected, audioProcessing }: DevicesApi) {
+  const audioInputRef = useRef(selected.audioinput);
+  audioInputRef.current = selected.audioinput;
 
-  const prevSelectedRef = useRef(devices.selected);
+  const prevSelectedRef = useRef(selected);
   useEffect(() => {
     const prev = prevSelectedRef.current;
-    prevSelectedRef.current = devices.selected;
+    prevSelectedRef.current = selected;
     for (const kind of DEVICE_KINDS) {
       if (kind === 'audiooutput' && !supportsSpeakerSelection) continue;
-      const nextId = devices.selected[kind];
+      const nextId = selected[kind];
       if (nextId && nextId !== prev[kind]) {
         room.switchActiveDevice(kind, nextId).catch(() => {});
       }
     }
-  }, [room, devices.selected]);
+  }, [room, selected]);
 
-  const prevAudioProcRef = useRef(devices.audioProcessing);
+  const prevAudioProcRef = useRef(audioProcessing);
   useEffect(() => {
-    if (prevAudioProcRef.current === devices.audioProcessing) return;
-    prevAudioProcRef.current = devices.audioProcessing;
-    const opts = getAudioCaptureOptions(devices.audioProcessing, audioInputRef.current);
+    if (prevAudioProcRef.current === audioProcessing) return;
+    prevAudioProcRef.current = audioProcessing;
+    const opts = getAudioCaptureOptions(audioProcessing, audioInputRef.current);
     room.options.audioCaptureDefaults = { ...room.options.audioCaptureDefaults, ...opts };
     const track = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track;
     if (track instanceof LocalAudioTrack) {
       track.restartTrack(opts).catch(() => {});
     }
-  }, [room, devices.audioProcessing]);
+  }, [room, audioProcessing]);
 }
 
 function useFocusedTile<T extends { id: string; kind: 'screen' | 'participant' }>(
