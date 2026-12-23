@@ -11,11 +11,11 @@
       "public_ipv6_prefix_length": 128,
       "public_ipv6_gateway": "2402:1f00:8000:800::1",
       "guests": [
+        "dav",
         "knot",
         "nginx",
         "prosody",
         "push",
-        "radicale",
         "rtc",
         "tuwunel",
         "wireguard"
@@ -29,11 +29,11 @@
       "public_ipv6_prefix_length": 128,
       "public_ipv6_gateway": "2001:db8:2::1",
       "guests": [
+        "dav",
         "knot",
         "nginx",
         "prosody",
         "push",
-        "radicale",
         "rtc",
         "tuwunel"
       ]
@@ -46,11 +46,11 @@
       "public_ipv6_prefix_length": 128,
       "public_ipv6_gateway": "2001:db8:3::1",
       "guests": [
+        "dav",
         "knot",
         "nginx",
         "prosody",
         "push",
-        "radicale",
         "rtc",
         "tuwunel"
       ]
@@ -127,7 +127,7 @@
       ],
       "allowed_egress_peers": ["nginx"]
     },
-    "radicale": {
+    "dav": {
       "host_id": 18,
       "monthly_archive": true,
       "cpu_allowance": "25%",
@@ -135,9 +135,9 @@
       "disk_size": "5GiB",
       "public_ports": [],
       "private_ports": [
-        { "protocol": "tcp", "port": "5232", "source": "nginx" }
+        { "protocol": "tcp", "port": "4000", "source": "nginx" }
       ],
-      "allowed_egress_peers": []
+      "allowed_egress_peers": ["nginx"]
     },
     "rtc": {
       "host_id": 15,

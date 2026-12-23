@@ -457,15 +457,13 @@ https://dav.odarah.org:8447 {
 	import security_deny
 
 	route {
-		@well_known path /.well-known/caldav /.well-known/carddav
-		redir @well_known https://dav.odarah.org/ 301
 		rate_limit {
-			zone radicale_ip {
+			zone dav_ip {
 				key {http.request.remote.host}
 				events 50
 				window 5s
 			}
-			zone radicale_global {
+			zone dav_global {
 				key global
 				events 100
 				window 2s
@@ -474,15 +472,10 @@ https://dav.odarah.org:8447 {
 		request_body {
 			max_size 100000000
 		}
-		reverse_proxy @RADICALE_ADDRESS@:5232 {
+		reverse_proxy @DAV_ADDRESS@:4000 {
 			import upstream_response_timeout 60s
 			header_up Host {http.request.host}
-			header_up X-Forwarded-Host {http.request.host}
-			header_up X-Forwarded-Port 443
 			import forwarded_https
-			header_up -X-Script-Name
-			header_up -X-Remote-User
-			header_up -Remote-User
 		}
 	}
 }
