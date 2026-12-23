@@ -19,25 +19,6 @@ jobs:
   check:
     name: check
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Nix
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ./scripts/ci/install-nix.sh
-
-      - name: Check
-        run: nix shell --inputs-from path:. nixpkgs#just -c just check
-
-  build-closures:
-    name: build closures
-    needs: check
-    runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
       BUILD_HOST: aracha-ovh
@@ -51,6 +32,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/ci/install-nix.sh
+
+      - name: Check
+        run: nix shell --inputs-from path:. nixpkgs#just -c just check
 
       - name: Build host and guest closures
         shell: bash

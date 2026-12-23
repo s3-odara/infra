@@ -75,11 +75,6 @@ resource "github_repository_ruleset" "main" {
         context        = "check"
         integration_id = 15368
       }
-
-      required_check {
-        context        = "build closures"
-        integration_id = 15368
-      }
     }
   }
 }
