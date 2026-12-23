@@ -34,15 +34,6 @@ let
         ${pkgs.systemd}/bin/systemctl stop ${lib.escapeShellArg cfg.lock.unit} >&2
         "$@"
       ''
-    else if cfg.lock.mode == "shared-file" then
-      pkgs.writeShellScript "backup-lock-${cfg.name}" ''
-        set -euo pipefail
-        # Open read-only so backups never create a root-owned lock file or
-        # initialize missing service state.
-        exec 9<${lib.escapeShellArg cfg.lock.path}
-        ${pkgs.util-linux}/bin/flock --shared --timeout ${toString cfg.lock.timeout} 9
-        exec "$@"
-      ''
     else
       null;
 
@@ -184,7 +175,6 @@ in
         type = lib.types.enum [
           "none"
           "stop-service"
-          "shared-file"
         ];
         default = "none";
         description = "Locking strategy used around live backup reads.";
@@ -194,18 +184,6 @@ in
         type = lib.types.nullOr lib.types.str;
         default = null;
         description = "Systemd unit stopped under flock when lock.mode is stop-service.";
-      };
-
-      path = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        default = null;
-        description = "Existing lock file acquired with shared flock when lock.mode is shared-file.";
-      };
-
-      timeout = lib.mkOption {
-        type = lib.types.int;
-        default = 60;
-        description = "Timeout in seconds for shared-file flock acquisition.";
       };
     };
 
@@ -286,10 +264,6 @@ in
         {
           assertion = cfg.lock.mode != "stop-service" || cfg.lock.unit != null;
           message = "infra.guest.backup.lock.unit must be set when lock.mode is stop-service.";
-        }
-        {
-          assertion = cfg.lock.mode != "shared-file" || cfg.lock.path != null;
-          message = "infra.guest.backup.lock.path must be set when lock.mode is shared-file.";
         }
       ];
     }

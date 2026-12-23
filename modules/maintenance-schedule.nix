@@ -28,7 +28,7 @@
       calendar = "*-*-01 02:45:00 Asia/Tokyo";
       delay = "3m";
     };
-    radicaleBackup = {
+    davBackup = {
       calendar = "*-*-01 02:50:00 Asia/Tokyo";
       delay = "3m";
     };
@@ -51,7 +51,7 @@
       calendar = "*-*-* 03:45:00 Asia/Tokyo";
       delay = "3m";
     };
-    radicaleBackup = {
+    davBackup = {
       calendar = "*-*-* 03:50:00 Asia/Tokyo";
       delay = "3m";
     };

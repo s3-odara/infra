@@ -50,7 +50,7 @@ run "plan" {
 
   assert {
     condition = alltrue(flatten([
-      for name in ["knot", "radicale"] : [
+      for name in ["knot"] : [
         for network in [local.network_ipv4, local.network_ipv6] :
         length(setsubtract(toset([
           cidrhost(network, 0),
@@ -77,7 +77,7 @@ run "plan" {
 
   assert {
     condition = alltrue([
-      for name, ports in { radicale = ["5232"], push = ["8080", "8082", "8083"] } : try(
+      for name, ports in { dav = ["4000"], push = ["8080", "8082", "8083"] } : try(
         length(local.guests[name].public_ports) == 0 &&
         toset([for rule in incus_network_acl.guest[name].ingress : rule.destination_port]) == toset(ports) &&
         alltrue([
@@ -91,14 +91,14 @@ run "plan" {
         false,
       )
     ])
-    error_message = "Radicale and Push must accept only their service ports over TCP from nginx, with no public forwards."
+    error_message = "DAV and Push must accept only their service ports over TCP from nginx, with no public forwards."
   }
 
   assert {
     # Compare both families against the same host-ID ranges in the planned ACL.
-    # Radicale at 18 and Push at 19 are allowed on every host.
+    # DAV at 18 and Push at 19 are allowed on every host.
     condition = try(
-      local.guests.radicale.ipv4 == cidrhost(local.network_ipv4, 18) &&
+      local.guests.dav.ipv4 == cidrhost(local.network_ipv4, 18) &&
       local.guests.push.ipv4 == cidrhost(local.network_ipv4, 19) && alltrue([
         for network in [local.network_ipv4, local.network_ipv6] :
         toset(flatten([
@@ -117,25 +117,26 @@ run "plan" {
       ]),
       false,
     )
-    error_message = "nginx must drop the bridge complement and leave permitted peers such as Radicale and Push reachable over IPv4 and IPv6."
+    error_message = "nginx must drop the bridge complement and leave permitted peers such as DAV and Push reachable over IPv4 and IPv6."
   }
 
   assert {
-    condition = try(
-      toset(local.guest_allowed_bridge_ids["push"]) == toset([1, local.guests.nginx.host_id]) &&
-      toset(local.guest_bridge_denied_egress["push"].ipv4) == toset([
-        for rule in incus_network_acl.guest["push"].egress : rule.destination
-        if rule.action == "drop" && rule.state == "enabled" &&
-        contains(local.guest_bridge_denied_egress["push"].ipv4, rule.destination)
-      ]) &&
-      anytrue([
-        for rule in incus_network_acl.guest["nginx"].ingress :
-        rule.action == "allow" && rule.state == "enabled" && rule.protocol == "tcp" &&
-        rule.destination_port == "443" && rule.source == null && rule.destination == null
-      ]),
-      false,
-    )
-    error_message = "Push must reach the existing nginx HTTPS ingress while other bridge peers remain blocked."
+    condition = alltrue([
+      for name in ["dav", "push"] : try(
+        toset(local.guest_allowed_bridge_ids[name]) == toset([1, local.guests.nginx.host_id]) &&
+        toset(local.guest_bridge_denied_egress[name].ipv4) == toset([
+          for rule in incus_network_acl.guest[name].egress : rule.destination
+          if rule.action == "drop" && rule.state == "enabled" &&
+          contains(local.guest_bridge_denied_egress[name].ipv4, rule.destination)
+        ]),
+        false,
+      )
+      ]) && anytrue([
+      for rule in incus_network_acl.guest["nginx"].ingress :
+      rule.action == "allow" && rule.state == "enabled" && rule.protocol == "tcp" &&
+      rule.destination_port == "443" && rule.source == null && rule.destination == null
+    ])
+    error_message = "DAV and Push must reach the existing nginx HTTPS ingress while other bridge peers remain blocked."
   }
 
   assert {

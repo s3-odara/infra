@@ -18,11 +18,16 @@ let
     ++ prosodyHosts
   );
   pushAddress = topology.guestAddress "push";
-  pushAddressIPv6 = topology.guestAddressIPv6 "push";
   prosodyAddress = topology.guestAddress "prosody";
   tuwunelAddress = topology.guestAddress "tuwunel";
   rtcAddress = topology.guestAddress "rtc";
-  radicaleAddress = topology.guestAddress "radicale";
+  davAddress = topology.guestAddress "dav";
+  pushEndpointClients = [
+    "push"
+    "dav"
+  ];
+  pushClientIPv4s = map topology.guestAddress pushEndpointClients;
+  pushClientIPv6s = map topology.guestAddressIPv6 pushEndpointClients;
   oidcRoot = pkgs.linkFarm "oidc-root" [
     {
       name = "tuwunel-oidc.css";
@@ -72,7 +77,7 @@ let
       --subst-var-by TUWUNEL_ADDRESS ${lib.escapeShellArg tuwunelAddress} \
       --subst-var-by TUWUNEL_ADDRESS_IPV6 ${lib.escapeShellArg (topology.guestAddressIPv6 "tuwunel")} \
       --subst-var-by RTC_ADDRESS ${lib.escapeShellArg rtcAddress} \
-      --subst-var-by RADICALE_ADDRESS ${lib.escapeShellArg radicaleAddress} \
+      --subst-var-by DAV_ADDRESS ${lib.escapeShellArg davAddress} \
       --subst-var-by PUSH_ADDRESS ${lib.escapeShellArg pushAddress} \
       --subst-var-by PUSH_ENDPOINT_HOST ${lib.escapeShellArg certificates.pushEndpointHost}
   '';
@@ -102,13 +107,13 @@ in
     tables.nginx-egress = {
       family = "inet";
       content = ''
-        chain push_input {
+        chain push_endpoint_input {
           type filter hook input priority filter; policy accept;
-          # Keep the shared address from opening other nginx ports to Push.
-          # Replies to Caddy's own connections to Push are unaffected.
-          ip saddr ${pushAddress} ct direction original tcp dport 443 counter accept
-          ip saddr ${pushAddress} ct direction original meta l4proto { tcp, udp } counter drop
-          ip6 saddr ${pushAddressIPv6} ct direction original meta l4proto { tcp, udp } counter drop
+          # Keep the shared address from opening other nginx ports to internal push clients.
+          # Replies to Caddy's own connections to those backends are unaffected.
+          ip saddr { ${lib.concatStringsSep ", " pushClientIPv4s} } ct direction original tcp dport 443 counter accept
+          ip saddr { ${lib.concatStringsSep ", " pushClientIPv4s} } ct direction original meta l4proto { tcp, udp } counter drop
+          ip6 saddr { ${lib.concatStringsSep ", " pushClientIPv6s} } ct direction original meta l4proto { tcp, udp } counter drop
         }
         chain output {
           type filter hook output priority filter; policy accept;
@@ -133,7 +138,7 @@ in
           ct direction reply counter accept
           ip daddr ${tuwunelAddress} tcp dport { 8008, 8081 } counter accept
           ip daddr ${rtcAddress} tcp dport 7880 counter accept
-          ip daddr ${radicaleAddress} tcp dport 5232 counter accept
+          ip daddr ${davAddress} tcp dport 4000 counter accept
           ip daddr ${pushAddress} tcp dport { 8080, 8082, 8083 } counter accept
           counter reject with icmpx type admin-prohibited
         }
@@ -241,8 +246,8 @@ in
       # This listener receives no PROXY header. Match the bridge peer
       # address, which Incus pins to its NIC, not a client-supplied address.
       map $remote_addr $https_dispatch {
-        ${pushAddress} $push_tls_dispatch;
-        ${pushAddressIPv6} 127.0.0.1:9445;
+        ${lib.concatMapStringsSep "\n        " (ip: "${ip} $push_tls_dispatch;") pushClientIPv4s}
+        ${lib.concatMapStringsSep "\n        " (ip: "${ip} 127.0.0.1:9445;") pushClientIPv6s}
         default $tls_dispatch;
       }
 

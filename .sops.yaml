@@ -21,6 +21,13 @@ creation_rules:
         age:
           - age1urd37cm4cpvuthpppxzqyhpplwdtsvz4y0n3hfnqnaecxqxse9csnug88n
 
+  - path_regex: ^secrets/guests/aracha-ovh/dav/secrets\.sops\.yaml$
+    key_groups:
+      - pgp:
+          - *admin_pgp
+        age:
+          - age16apmjvq9um4kj45095ca5utusmnha7860vxe29f5nw5x6j8pzczqdzeec9
+
   - path_regex: ^secrets/guests/aracha-ovh/knot/secrets\.sops\.yaml$
     key_groups:
       - pgp:
@@ -48,13 +55,6 @@ creation_rules:
           - *admin_pgp
         age:
           - age1pq1sq2nxm8nzn6prxnwaglwrdn2x4vsy8ymchk2zene8fwuw9c0ttzrf9lf55yjcscr78qft3zlpcaf96qcwl5vyecu3jzelvrmpkkryt7930kpzswxw5a0yszy3vqp40vks9gzjglalpsu7k24x4uysd869llpyyhs6dlucdap6dthpd72kskt26s0egeay7vsw8ged5jtjd4rs4ujvyj6m7z2exg4fngggmxkspqtyqk8eh9r56ff84pckg249s47tv9xzp2mkr6r9lg308zqtf6ths56ue67qa4fnn6jgfhjg0yzx6hqgagu7fgezr9ss2zefvv92tyv7qs2k4rckdej8mzm3dupwjkmpjnxu5s4njjnfa3dr39x7sjx6se348mjgahxhegzk2mgnvzgh2z3k82f49g337ahh2pt6d7xr75zzwtcsllgxqcgjjxhxut8uag0z6n64q99ew4yz555exyv0a3s2xvsmpxu09u20nylg69fgu7yypesskc8hvt6c9y732722tzxy7fzqv9fw6ff8ye6609af7qqrt3yrfh9prlfzxtzw2ulwlx0t7fsmrfvh4ypy8hnj983wffqfn3329deyyvg38l59qdshqqudfqm5vhke3fu8x5n73j8gx9w00exdvgnh2dzt9qtqw63xdej5r4v75cpje8my47293slf653dta62aleqttssqhytqargzp2g0snvvgpfjusjt3p7k7p8dkvx3rkz6v5ttkjsvhf6jvrtn9kqtgge4nh4u06p07cx8pdd8p455353krqydvptx89ad2km5vhzqph8re6ztxf2rurfyqtx55gmlncdrhc8d844ra49weeapamdlte70s8guhnf2a9yg2qr2ngfwtgnqyzv0us98tckckr6kscdj24plph2hgqd26nyk0uupwp073u4fhkwawgz6cqa2evr4nfj7g5dhvendun5cam39nptcfax7mc0qz6tkv42tm2l2czdxgkans8drm4f49r0zcs4gjyvcrdk6cgrs2ekrptkzlmpf7yjs363e9xa82ukxavqjt8ez3rswq04vwxty234pgqcknrrsrjexpza4y6jva2rwe7jhtg7yxp3y4gg2r5nul5j6w45shyrgj2nsuw5a5ngp7f4z4gnnrajfyhssqnue4mp34hrvv058yj7wc5fgj7vex2qwh6zckjcp2cxxwwtvtttcm9r00fhae9jll2gc0gsu35qkzq6f2gq7kktrngj2jxxyq694ms70v2e5e9h3vswx2cdgu3jkjzz8xxtcp5t3qt8vm699uhg26fryx5v3dh8ypymdw2cnpkdxa45tekzrjh43wz5qxncy7qjq2myxt2tddwzsvtk2d7zpcsmvtzzkd90qy4qvszuc9qgf9837crrsnkp94ux3dlhqxx6aup059h4jrtt034fzpq02hj0dfx5jjj68p6pul9we6ac3sanu569n2gka8fk76up39yx6endtyuvljpphyxc509hppq2dspsq2rhdsqcp9f3hhy8trww6wz6wywca38lhgqc8vxtp8trf6nueuxulq8ld8epaqfkc46zk27sfcjm32qpmjsd79ue0jajj350l957lzmg7e6z5qp8swmwymzrkgdhhgrzgn5pxl25u7qmsyp73gm7k2nhed835jsv6m4zytaxkuyg2t2sl7pnvfjxgrty24e92mtu84yfc92nj0220ktyqxu7vyt7065z93qt8h9qv6t0va6qecapdgtm5lxfjvt3drwkgs68p26p0ek5tec8p2gx3ktnnz3yek2lsykhwu68zpxcnalxpyl64de9acmwvsrgts8gd80mpzxem9rrv4ln262tgk3fc26ts3t5wtzyreq7k2hyt65u6prlw0ftghsrzzt7dg5f95e6j8v6f6xx7lzwgsmfl9k
-
-  - path_regex: ^secrets/guests/aracha-ovh/radicale/secrets\.sops\.yaml$
-    key_groups:
-      - pgp:
-          - *admin_pgp
-        age:
-          - age16apmjvq9um4kj45095ca5utusmnha7860vxe29f5nw5x6j8pzczqdzeec9
 
   - path_regex: ^secrets/guests/aracha-ovh/rtc/secrets\.sops\.yaml$
     key_groups:
