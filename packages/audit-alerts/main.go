@@ -15,11 +15,12 @@ import (
 )
 
 const (
-	incusIDMapMinUID = 100000
-	incusIDMapBase   = 1000000
-	incusIDMapSize   = 65536
-	daemonAUID       = "4294967295"
-	maxDistinctOut   = 20
+	incusIDMapMinUID         = 100000
+	incusIDMapBase           = 1000000
+	incusIDMapSize           = 65536
+	daemonAUID               = "4294967295"
+	maxDistinctOut           = 20
+	terraformProvidersPrefix = "/home/me/infra/tofu/.terraform/providers/"
 )
 
 type watchKind uint8
@@ -30,6 +31,8 @@ const (
 	watchPath
 )
 
+// Keys alerted on. Forensic-only audit.nix keys (perm_mod, delete,
+// access_denied) are intentionally omitted here.
 var watchKeys = map[string]watchKind{
 	"proc_inject":            watchSyscall,
 	"time_change":            watchSyscall,
@@ -296,6 +299,32 @@ func isExpectedAVC(op, profile string) bool {
 	return op == "mount" && strings.HasPrefix(profile, "incus-") && strings.HasSuffix(profile, "_</var/lib/incus>")
 }
 
+func isExpectedContainerEscape(sys string, f fieldMap, sub subject, sp storePath) bool {
+	if sp.under("systemd", "lib/systemd/") {
+		return true
+	}
+	if sys == "chroot" && sp.is("openssh", "libexec/sshd-auth") {
+		return true
+	}
+	if !sub.isDaemon {
+		return false
+	}
+	if sp.is("nix", "bin/nix") {
+		return true
+	}
+	if sp.is("incus", "bin/incusd") {
+		return !sub.isGuest() || (sub.isGuestRoot() && f.get("subj") == "unconfined")
+	}
+	if !sub.isGuest() {
+		return sp.is("lxcfs", "bin/lxcfs") ||
+			sp.is("fuse", "bin/fusermount3") ||
+			sp.is("util-linux", "bin/mount") ||
+			sp.is("util-linux", "bin/umount")
+	}
+	return sp.is("systemd", "bin/systemd-machine-id-setup") ||
+		sp.is("sops-install-secrets", "bin/sops-install-secrets")
+}
+
 func isExpected(key string, kind watchKind, f fieldMap, sub subject, sp storePath, inStore bool) bool {
 	if kind == watchPath {
 		// Unprivileged Incus guests have an isolated mount namespace, so path-watch
@@ -320,16 +349,7 @@ func isExpected(key string, kind watchKind, f fieldMap, sub subject, sp storePat
 		return sub.isDaemon && (sp.is("systemd", "lib/systemd/systemd-networkd") ||
 			(sub.isGuest() && sp.is("dhcpcd", "bin/dhcpcd")))
 	case "container_escape":
-		return sp.under("systemd", "lib/systemd/") ||
-			(sub.isDaemon && (sp.is("nix", "bin/nix") ||
-				(sp.is("incus", "bin/incusd") && (!sub.isGuest() || (sub.isGuestRoot() && f.get("subj") == "unconfined"))) ||
-				(!sub.isGuest() && (sp.is("lxcfs", "bin/lxcfs") ||
-					sp.is("fuse", "bin/fusermount3") ||
-					sp.is("util-linux", "bin/mount") ||
-					sp.is("util-linux", "bin/umount"))) ||
-				(sub.isGuest() && (sp.is("systemd", "bin/systemd-machine-id-setup") ||
-					sp.is("sops-install-secrets", "bin/sops-install-secrets"))))) ||
-			(sys == "chroot" && sp.is("openssh", "libexec/sshd-auth"))
+		return isExpectedContainerEscape(sys, f, sub, sp)
 	case "priv_esc":
 		// Suppress redundant setres*id from doas so each elevation alerts once on setuid.
 		return sp.is("openssh", "libexec/sshd-session") ||
@@ -379,7 +399,7 @@ func (a *analyzer) checkExec(f fieldMap, sub subject, exe string) {
 		if reWrapperExe.MatchString(exe) {
 			return
 		}
-		if !sub.isDaemon && !sub.isGuest() && strings.HasPrefix(exe, "/home/me/infra/tofu/.terraform/providers/") {
+		if !sub.isDaemon && !sub.isGuest() && strings.HasPrefix(exe, terraformProvidersPrefix) {
 			return
 		}
 		a.counts[syscallEntry("untrusted_exec", f)]++

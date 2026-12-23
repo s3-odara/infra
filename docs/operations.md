@@ -104,6 +104,7 @@ printf '%s\n' "$pw" | incus exec tuwunel -- sh -c '
   exec systemd-run --wait --pipe \
     -p User=matrix-bot -p Group=matrix-bot \
     -p StateDirectory=matrix-bot -p PrivateTmp=true \
+    -E MATRIX_HOMESERVER_ADDR=127.0.0.1:8008 \
     -p LoadCredential=matrix-bot-access-token:/run/secrets/matrix_bot_access_token \
     -p LoadCredential=matrix-bot-device-id:/run/secrets/matrix_bot_device_id \
     "$bot" --initialize-crypto-store

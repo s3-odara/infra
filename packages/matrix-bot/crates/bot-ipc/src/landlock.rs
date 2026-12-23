@@ -9,6 +9,7 @@ use landlock::{
     PathFd, PathFdError, Ruleset, RulesetAttr, RulesetCreated, RulesetCreatedAttr, Scope,
 };
 
+// Highest ABI supported by landlock crate 0.4.
 pub const TARGET_ABI: ABI = ABI::V10;
 
 #[derive(Default)]
@@ -92,8 +93,10 @@ pub fn confine(policy: &LandlockPolicy) -> Result<()> {
         ruleset = add_optional_path_rule(ruleset, Path::new("/nix/store"), ro_noexec)?;
 
         // SQLite's unixRandomness opens /dev/urandom, glibc's __get_nprocs() reads
-        // /sys/devices/system/cpu/online, and deadpool's available_parallelism()
-        // reads /proc/self/{cgroup,mountinfo} and cgroup CPU quota files.
+        // /sys/devices/system/cpu/online, and deadpool::managed::PoolBuilder::new
+        // unconditionally evaluates PoolConfig::default() -> available_parallelism()
+        // even when SqliteStoreConfig overrides pool_max_size, which reads
+        // /proc/self/{cgroup,mountinfo} and cgroup CPU quota files after confinement.
         for ro_file in [
             "/dev/urandom",
             "/sys/devices/system/cpu/online",

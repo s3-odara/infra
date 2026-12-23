@@ -1,17 +1,12 @@
+#![deny(unsafe_code)]
+
 mod call;
 mod livekit;
+mod sd_listen;
 
-use std::{
-    convert::Infallible,
-    env, io,
-    net::SocketAddr,
-    os::{fd::FromRawFd, unix::net::UnixListener as StdUnixListener},
-    path::PathBuf,
-    sync::Arc,
-    time::Duration,
-};
+use std::{convert::Infallible, env, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bot_ipc::{
     async_io::{read_json_line_async, write_json_line_async},
@@ -159,33 +154,6 @@ fn json_response(status: StatusCode, value: &serde_json::Value) -> Response<Full
         .expect("build static JSON response")
 }
 
-/// Adopt a single systemd socket-activated Unix listener (FD 3).
-fn systemd_unix_listener() -> Result<StdUnixListener> {
-    let pid: u32 = env::var("LISTEN_PID")
-        .context("LISTEN_PID is not set (expected systemd socket activation)")?
-        .parse()
-        .context("invalid LISTEN_PID")?;
-    ensure!(
-        pid == std::process::id(),
-        "LISTEN_PID ({pid}) does not match current PID ({})",
-        std::process::id()
-    );
-    let fds: usize = env::var("LISTEN_FDS")
-        .context("LISTEN_FDS is not set")?
-        .parse()
-        .context("invalid LISTEN_FDS")?;
-    ensure!(fds == 1, "expected exactly 1 LISTEN_FDS, got {fds}");
-
-    const SD_LISTEN_FDS_START: i32 = 3;
-    // SAFETY: Setting FD_CLOEXEC on systemd's inherited listening socket FD 3.
-    let rc = unsafe { libc::fcntl(SD_LISTEN_FDS_START, libc::F_SETFD, libc::FD_CLOEXEC) };
-    if rc < 0 {
-        return Err(io::Error::last_os_error()).context("set FD_CLOEXEC on LISTEN_FDS socket");
-    }
-    // SAFETY: systemd guarantees FD 3 is an open listening socket owned by this process.
-    Ok(unsafe { StdUnixListener::from_raw_fd(SD_LISTEN_FDS_START) })
-}
-
 async fn serve_http(
     listener: TcpListener,
     calls: CallService,
@@ -329,7 +297,7 @@ fn main() -> Result<()> {
     std::fs::create_dir_all(&state_dir)
         .with_context(|| format!("ensure state directory {}", state_dir.display()))?;
 
-    let control_listener = systemd_unix_listener()?;
+    let control_listener = sd_listen::systemd_unix_listener()?;
     control_listener.set_nonblocking(true)?;
 
     // Pure Rust binary with no C/SQLite dependencies: only state_dir rw and

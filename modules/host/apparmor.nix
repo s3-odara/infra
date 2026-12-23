@@ -26,6 +26,8 @@ let
     /{,run/}systemd/notify w,
   '';
 
+  nixDaemonCacheDir = config.systemd.services.nix-daemon.serviceConfig.CacheDirectory;
+
   mkProfile =
     name:
     {
@@ -262,7 +264,7 @@ in
           /run/booted-system/** r,
           /run/current-system/** r,
           /{var/,}tmp/{,**} rwkl,
-          /var/cache/nix-daemon/{,**} rwkl,
+          /var/cache/${nixDaemonCacheDir}/{,**} rwkl,
           /root/{,**} r,
           /home/{,**} r,
           @{PROC}/ r,

@@ -2,6 +2,7 @@
 
 let
   systemdHardening = (import ./systemd-hardening.nix).service;
+  nixDaemonCacheDir = "nix-daemon";
 in
 {
   # dbus-broker-launch cannot run as messagebus because it drops privileges for
@@ -39,9 +40,9 @@ in
   # to remount the host's read-only /nix/store writable inside workers.
   systemd.services.nix-daemon = {
     # Keep narinfo/binary-cache SQLite out of /root/.cache (read-only under ProtectHome).
-    environment.XDG_CACHE_HOME = "/var/cache/nix-daemon";
+    environment.XDG_CACHE_HOME = "/var/cache/${nixDaemonCacheDir}";
     serviceConfig = systemdHardening // {
-      CacheDirectory = "nix-daemon";
+      CacheDirectory = nixDaemonCacheDir;
       CapabilityBoundingSet = [
         "CAP_CHOWN"
         "CAP_DAC_OVERRIDE"

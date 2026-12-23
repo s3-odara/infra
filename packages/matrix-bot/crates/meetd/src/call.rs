@@ -85,8 +85,12 @@ impl CallStore {
 
     fn insert(&self, room_id: String, call: ManagedCall) -> Result<()> {
         let mut calls = self.lock();
-        calls.insert(room_id, call);
-        self.save(&calls)
+        calls.insert(room_id.clone(), call);
+        if let Err(error) = self.save(&calls) {
+            calls.remove(&room_id);
+            return Err(error);
+        }
+        Ok(())
     }
 
     fn remove(&self, room_id: &str) -> Result<Option<ManagedCall>> {
@@ -94,7 +98,10 @@ impl CallStore {
         let Some(removed) = calls.remove(room_id) else {
             return Ok(None);
         };
-        self.save(&calls)?;
+        if let Err(error) = self.save(&calls) {
+            calls.insert(room_id.to_owned(), removed);
+            return Err(error);
+        }
         Ok(Some(removed))
     }
 
@@ -186,7 +193,14 @@ impl CallService {
             name: name.to_owned(),
             created_at,
         };
-        self.calls.insert(room_id.clone(), call)?;
+        if let Err(error) = self.calls.insert(room_id.clone(), call) {
+            if let Err(cleanup_error) = self.livekit.delete_room(&room_id).await {
+                eprintln!(
+                    "meetd failed to clean up LiveKit room {room_id} after state save error: {cleanup_error:#}"
+                );
+            }
+            return Err(error);
+        }
 
         Ok(CreatedCall {
             room_id,
