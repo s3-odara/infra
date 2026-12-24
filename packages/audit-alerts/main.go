@@ -322,7 +322,8 @@ func isExpectedContainerEscape(sys string, f fieldMap, sub subject, sp storePath
 			sp.is("util-linux", "bin/umount")
 	}
 	return sp.is("systemd", "bin/systemd-machine-id-setup") ||
-		sp.is("sops-install-secrets", "bin/sops-install-secrets")
+		sp.is("sops-install-secrets", "bin/sops-install-secrets") ||
+		(sys == "umount2" && sub.isGuestRoot() && sp.is("util-linux", "bin/umount"))
 }
 
 func isExpected(key string, kind watchKind, f fieldMap, sub subject, sp storePath, inStore bool) bool {
