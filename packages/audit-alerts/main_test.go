@@ -16,6 +16,8 @@ const (
 	testSopsExe   = "/nix/store/" + testStoreHash + "-sops-install-secrets-0.0.1/bin/sops-install-secrets"
 	testExecExe   = "/nix/store/" + testStoreHash + "-systemd-262.2/lib/systemd/systemd-executor"
 	testIncusdExe = "/nix/store/" + testStoreHash + "-incus-7.7.0/bin/incusd"
+	testMountExe  = "/nix/store/" + testStoreHash + "-util-linux-minimal-2.42.4-mount/bin/mount"
+	testUmountExe = "/nix/store/" + testStoreHash + "-util-linux-minimal-2.42.4-mount/bin/umount"
 	testBashExe   = "/nix/store/" + testStoreHash + "-bash-5.3/bin/bash"
 	testGrubPl    = "/nix/store/" + testStoreHash + "-install-grub.pl"
 	testGrubXML   = "/nix/store/" + testStoreHash + "-grub-config.xml"
@@ -240,8 +242,11 @@ func TestOtherSubvolSuppression(t *testing.T) {
 	}
 }
 
-func TestIncusdContainerEscape(t *testing.T) {
-	const mountAlert = "container_escape syscall=mount comm=incusd exe=" + testIncusdExe
+func TestContainerEscape(t *testing.T) {
+	const incusdMountAlert = "container_escape syscall=mount comm=incusd exe=" + testIncusdExe
+	const mountAlert = "container_escape syscall=mount comm=mount exe=" + testMountExe
+	const umountAlert = "container_escape syscall=umount2 comm=umount exe=" + testUmountExe
+	const umountMountAlert = "container_escape syscall=mount comm=umount exe=" + testUmountExe
 
 	cases := []struct {
 		name string
@@ -249,22 +254,50 @@ func TestIncusdContainerEscape(t *testing.T) {
 		want map[string]int
 	}{
 		{
-			name: "host root is suppressed",
+			name: "incusd host root is suppressed",
 			line: `type=SYSCALL msg=audit(1500.100:200): success=yes auid=4294967295 uid=0 comm="incusd" exe="` + testIncusdExe + `" subj=unconfined key="container_escape"` + "\x1d" + `SYSCALL=mount`,
 		},
 		{
-			name: "unconfined guest root is suppressed",
+			name: "incusd unconfined guest root is suppressed",
 			line: `type=SYSCALL msg=audit(1500.101:201): success=yes auid=4294967295 uid=1196608 comm="incusd" exe="` + testIncusdExe + `" subj=unconfined key="container_escape"` + "\x1d" + `SYSCALL=mount`,
 		},
 		{
-			name: "confined guest root alerts",
+			name: "incusd confined guest root alerts",
 			line: `type=SYSCALL msg=audit(1500.102:202): success=yes auid=4294967295 uid=1196608 comm="incusd" exe="` + testIncusdExe + `" subj="incus-nginx_</var/lib/incus>" key="container_escape"` + "\x1d" + `SYSCALL=mount`,
+			want: map[string]int{incusdMountAlert: 1},
+		},
+		{
+			name: "incusd unconfined non-root guest UID alerts",
+			line: `type=SYSCALL msg=audit(1500.103:203): success=yes auid=4294967295 uid=1196609 comm="incusd" exe="` + testIncusdExe + `" subj=unconfined key="container_escape"` + "\x1d" + `SYSCALL=mount`,
+			want: map[string]int{incusdMountAlert: 1},
+		},
+		{
+			name: "util-linux mount as host root daemon is suppressed",
+			line: `type=SYSCALL msg=audit(1500.100:240): success=yes auid=4294967295 uid=0 comm="mount" exe="` + testMountExe + `" key="container_escape"` + "\x1d" + `SYSCALL=mount`,
+		},
+		{
+			name: "util-linux mount as guest root daemon alerts",
+			line: `type=SYSCALL msg=audit(1500.100:241): success=yes auid=4294967295 uid=1065536 comm="mount" exe="` + testMountExe + `" key="container_escape"` + "\x1d" + `SYSCALL=mount`,
 			want: map[string]int{mountAlert: 1},
 		},
 		{
-			name: "unconfined non-root guest UID alerts",
-			line: `type=SYSCALL msg=audit(1500.103:203): success=yes auid=4294967295 uid=1196609 comm="incusd" exe="` + testIncusdExe + `" subj=unconfined key="container_escape"` + "\x1d" + `SYSCALL=mount`,
-			want: map[string]int{mountAlert: 1},
+			name: "util-linux umount2 as guest root daemon is suppressed",
+			line: `type=SYSCALL msg=audit(1500.100:250): success=yes auid=4294967295 uid=1065536 comm="umount" exe="` + testUmountExe + `" key="container_escape"` + "\x1d" + `SYSCALL=umount2`,
+		},
+		{
+			name: "util-linux umount binary issuing mount syscall alerts",
+			line: `type=SYSCALL msg=audit(1500.100:251): success=yes auid=4294967295 uid=1065536 comm="umount" exe="` + testUmountExe + `" key="container_escape"` + "\x1d" + `SYSCALL=mount`,
+			want: map[string]int{umountMountAlert: 1},
+		},
+		{
+			name: "util-linux umount2 as non-root guest UID alerts",
+			line: `type=SYSCALL msg=audit(1500.100:252): success=yes auid=4294967295 uid=1065537 comm="umount" exe="` + testUmountExe + `" key="container_escape"` + "\x1d" + `SYSCALL=umount2`,
+			want: map[string]int{umountAlert: 1},
+		},
+		{
+			name: "util-linux umount2 in non-daemon login session alerts",
+			line: `type=SYSCALL msg=audit(1500.100:253): success=yes auid=1000 uid=1065536 comm="umount" exe="` + testUmountExe + `" key="container_escape"` + "\x1d" + `SYSCALL=umount2`,
+			want: map[string]int{umountAlert: 1},
 		},
 	}
 
