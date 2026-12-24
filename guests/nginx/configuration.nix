@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  options,
   pkgs,
   ...
 }:
@@ -28,6 +29,10 @@ let
   ];
   pushClientIPv4s = map topology.guestAddress pushEndpointClients;
   pushClientIPv6s = map topology.guestAddressIPv6 pushEndpointClients;
+  nginxWorkerConnections = 4096;
+  # Give each stream worker >= 2x FDs (client + upstream) with headroom for
+  # listener/log/control sockets.
+  nginxNofileLimit = nginxWorkerConnections * 4;
   oidcRoot = pkgs.linkFarm "oidc-root" [
     {
       name = "tuwunel-oidc.css";
@@ -159,7 +164,7 @@ in
     serviceConfig = {
       AmbientCapabilities = lib.mkForce [ "CAP_NET_BIND_SERVICE" ];
       CapabilityBoundingSet = lib.mkForce [ "CAP_NET_BIND_SERVICE" ];
-      LimitNOFILE = 16384;
+      LimitNOFILE = nginxNofileLimit;
       MemoryDenyWriteExecute = lib.mkForce true;
       # pkgs.nginx is built with --with-file-aio and calls io_setup/io_destroy
       # on worker lifecycle; allow only those so io_uring_* stays blocked.
@@ -219,12 +224,17 @@ in
 
   services.nginx = {
     enable = true;
+    # LimitNOFILE is enforced by systemd (~@resources blocks setrlimit),
+    # so worker_rlimit_nofile is intentionally omitted from nginx.conf.
+    checkConfig.skips = options.services.nginx.checkConfig.skips.default ++ [
+      "worker_rlimit_nofile_vs_connections"
+    ];
     # The guest has one CPU of quota; extra workers do not add CPU capacity.
     workerProcesses = 1;
     # TLS passes through one stream proxy before Caddy's HTTP listener, so
     # internal connections consume worker slots during scan bursts.
     eventsConfig = ''
-      worker_connections 4096;
+      worker_connections ${toString nginxWorkerConnections};
     '';
     # Forward ciphertext; only Caddy and the XMPP/TURN backends terminate TLS.
     # The intermediate listeners strip PROXY protocol for XMPP/TURN.
