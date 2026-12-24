@@ -161,13 +161,6 @@
 
 ## ハードニング上の互換性緩和
 
-### LXCFS のため Yama `ptrace_scope` を 2 にする
-
-- **箇所**: `modules/host/hardening.nix`
-- **理由**: `kernel.yama.ptrace_scope=3` では LXCFS が動作しない。
-- **対応**: `2` に留める。
-- **撤去条件**: LXCFS が scope 3 で動作するか、LXCFS を使わなくなったとき。
-
 ### Incus ゲストの `console-getty` を無効化する
 
 - **箇所**: `modules/guest/default.nix`

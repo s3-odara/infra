@@ -153,21 +153,9 @@ in
     package = pkgs.incus;
   };
 
-  # lxcfs mounts /var/lib/lxcfs in the host mount namespace for Incus guests,
-  # so only apply restrictions that do not create a private mount namespace.
-  # Keep chroot/mount/pivot_root/umount2 for FUSE/cgroupfs setup and @setuid
-  # for fusermount3.
-  systemd.services.lxcfs.serviceConfig = systemdHardening.process // {
-    PrivateNetwork = true;
-    RestrictAddressFamilies = [ "AF_UNIX" ];
-    SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [
-      "@setuid"
-      "chroot"
-      "mount"
-      "pivot_root"
-      "umount2"
-    ];
-  };
+  # Incus guests do not need lxcfs; keep the userspace daemon and its FUSE
+  # kernel dependency (CONFIG_FUSE_FS=n) out of the host.
+  virtualisation.lxc.lxcfs.enable = lib.mkForce false;
 
   services.chrony = {
     enable = true;
@@ -251,7 +239,7 @@ in
   };
 
   # Reboot on any host generation change (not just kernel/initrd/modules) so
-  # Incus/LXC/lxcfs, locked audit rules, and guest containers all restart cleanly.
+  # Incus/LXC, locked audit rules, and guest containers all restart cleanly.
   systemd.services.nixos-upgrade.postStart = ''
     set -euo pipefail
     booted="$(${pkgs.coreutils}/bin/readlink -f /run/booted-system)"

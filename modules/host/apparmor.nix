@@ -68,63 +68,6 @@ in
     enable = true;
 
     policies = lib.mapAttrs mkProfile {
-      # lxcfs mounts /var/lib/lxcfs in the host mount namespace, so systemd cannot
-      # isolate its filesystem view. Confine its paths and mount targets here.
-      # NixOS's virtualisation.lxc.lxcfs module has no package option and uses pkgs.lxcfs.
-      lxcfs = {
-        binary = "${pkgs.lxcfs}/bin/lxcfs";
-        rules = ''
-          capability dac_override,
-          capability dac_read_search,
-          capability setgid,
-          capability setuid,
-          capability sys_admin,
-          capability sys_chroot,
-          capability sys_ptrace,
-
-          network unix dgram,
-          network unix stream,
-
-          signal (receive) set=(hup, int, term, usr1) peer=unconfined,
-
-          # FUSE mount plus private cgroupfs setup/teardown via pivot_root.
-          mount options=(rw, nosuid, nodev) fstype=fuse.lxcfs -> /var/lib/lxcfs/,
-          mount options=(rw, rslave) -> /,
-          mount options=(rw, rprivate) -> /,
-          mount options=(rw, bind) / -> /run/lxcfs/root/,
-          mount options=(rw, bind) /run/ -> /run/lxcfs/root/run/,
-          mount options=(rw, move) /run/lxcfs/controllers/ -> /run/lxcfs/root/run/lxcfs/controllers/,
-          mount options=(rw, rbind) -> /run/lxcfs/**,
-          mount fstype=tmpfs -> /run/lxcfs/**,
-          mount fstype=cgroup2 -> /run/lxcfs/**,
-          umount /,
-          umount /var/lib/lxcfs/,
-          umount /run/lxcfs/**,
-          pivot_root oldroot=/run/lxcfs/** /run/lxcfs/**,
-
-          ${pkgs.fuse3}/bin/fusermount3 ix,
-          ${pkgs.util-linuxMinimal.mount}/bin/{mount,umount} ix,
-
-          # Detached cgroup2 hierarchy reads after pivot_root + umount("/").
-          / r,
-          /system.slice/** r,
-
-          /dev/fuse rw,
-          /etc/fuse.conf r,
-          /etc/mtab r,
-          /run/lxcfs.pid rwk,
-          /run/lxcfs/ rw,
-          /run/lxcfs/** rw,
-          /run/mount/utab* rwk,
-          /sys/devices/system/cpu/** r,
-          /sys/devices/system/node/** r,
-          /sys/fs/cgroup/** r,
-          /var/lib/lxcfs/ rw,
-          /var/lib/lxcfs/** rw,
-          @{PROC}/** r,
-        '';
-      };
-
       # Unbound parses untrusted DNS responses directly on the host.
       unbound = {
         binary = "${config.services.unbound.package}/bin/unbound";

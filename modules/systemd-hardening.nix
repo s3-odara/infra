@@ -1,15 +1,11 @@
 let
-  # Restrictions that do not create a private mount namespace.
-  process = {
+  service = {
     LockPersonality = true;
     MemoryDenyWriteExecute = true;
     ProtectClock = true;
     ProtectHostname = true;
     RestrictRealtime = true;
     SystemCallArchitectures = "native";
-  };
-
-  service = process // {
     AmbientCapabilities = "";
     CacheDirectoryMode = "0700";
     CapabilityBoundingSet = "";
@@ -75,12 +71,7 @@ let
   override = lib: exceptions: lib.mapAttrs (_: lib.mkOverride 90) (service // exceptions);
 in
 {
-  inherit
-    process
-    service
-    oneshot
-    override
-    ;
+  inherit service oneshot override;
 
   backup = oneshot // {
     # Read service-owned state and connect to Knot's control socket without

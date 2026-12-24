@@ -316,9 +316,7 @@ func isExpectedContainerEscape(sys string, f fieldMap, sub subject, sp storePath
 		return !sub.isGuest() || (sub.isGuestRoot() && f.get("subj") == "unconfined")
 	}
 	if !sub.isGuest() {
-		return sp.is("lxcfs", "bin/lxcfs") ||
-			sp.is("fuse", "bin/fusermount3") ||
-			sp.is("util-linux", "bin/mount") ||
+		return sp.is("util-linux", "bin/mount") ||
 			sp.is("util-linux", "bin/umount")
 	}
 	return sp.is("systemd", "bin/systemd-machine-id-setup") ||
