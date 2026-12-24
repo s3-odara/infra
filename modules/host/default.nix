@@ -153,24 +153,13 @@ in
     package = pkgs.incus;
   };
 
-  # lxcfs mounts /var/lib/lxcfs in the host mount namespace for Incus guests,
-  # so only apply restrictions that do not create a private mount namespace.
-  # Keep chroot/mount/pivot_root/umount2 for FUSE/cgroupfs setup and @setuid
-  # for fusermount3.
-  systemd.services.lxcfs.serviceConfig = systemdHardening.process // {
-    PrivateNetwork = true;
-    RestrictAddressFamilies = [ "AF_UNIX" ];
-    SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [
-      "@setuid"
-      "chroot"
-      "mount"
-      "pivot_root"
-      "umount2"
-    ];
-  };
+  # Incus guests do not need lxcfs; keep the userspace daemon and its FUSE
+  # kernel dependency (CONFIG_FUSE_FS=n) out of the host.
+  virtualisation.lxc.lxcfs.enable = lib.mkForce false;
 
   services.chrony = {
     enable = true;
+    enableMemoryLocking = false;
     enableRTCTrimming = false;
     servers = [ "time.cloudflare.com" ];
     enableNTS = true;
@@ -194,9 +183,33 @@ in
     '';
   };
 
+  # Client-only NTS mode (port 0, cmdport 0, enableRTCTrimming = false,
+  # enableMemoryLocking = false) needs neither CAP_NET_BIND_SERVICE,
+  # CAP_SYS_RESOURCE, nor RTC/PPS/PTP device access.
   # chronyc creates a reply socket under /run/chrony. Let the capability-free
   # health monitor use it through membership in the chrony group.
-  systemd.services.chronyd.serviceConfig.UMask = lib.mkForce "0007";
+  systemd.services.chronyd.serviceConfig =
+    systemdHardening.override lib {
+      CapabilityBoundingSet = [
+        "CAP_CHOWN"
+        "CAP_DAC_OVERRIDE"
+        "CAP_SETGID"
+        "CAP_SETUID"
+        "CAP_SYS_TIME"
+      ];
+      DeviceAllow = [ ];
+      ProtectClock = false;
+      SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [
+        "@clock"
+        "@setuid"
+        "capset"
+        "@chown"
+      ];
+      UMask = "0007";
+    }
+    // {
+      ReadWritePaths = [ "/run/chrony" ];
+    };
   systemd.tmpfiles.rules = [ "d /run/chrony 0770 chrony chrony - -" ];
 
   services.openssh = {
@@ -226,7 +239,7 @@ in
   };
 
   # Reboot on any host generation change (not just kernel/initrd/modules) so
-  # Incus/LXC/lxcfs, locked audit rules, and guest containers all restart cleanly.
+  # Incus/LXC, locked audit rules, and guest containers all restart cleanly.
   systemd.services.nixos-upgrade.postStart = ''
     set -euo pipefail
     booted="$(${pkgs.coreutils}/bin/readlink -f /run/booted-system)"

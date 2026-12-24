@@ -1,26 +1,29 @@
 let
-  # Restrictions that do not create a private mount namespace.
-  process = {
+  service = {
     LockPersonality = true;
     MemoryDenyWriteExecute = true;
     ProtectClock = true;
     ProtectHostname = true;
     RestrictRealtime = true;
     SystemCallArchitectures = "native";
-  };
-
-  service = process // {
+    AmbientCapabilities = "";
     CacheDirectoryMode = "0700";
     CapabilityBoundingSet = "";
+    DevicePolicy = "closed";
     InaccessiblePaths = [
       "-/etc/nixos-secrets"
+      "-/run/secrets"
+      "-/run/secrets.d"
+      "-/var/lib/acme"
       "-/var/lib/sops-nix"
     ];
+    LogsDirectoryMode = "0700";
     NoNewPrivileges = true;
     PrivateDevices = true;
     PrivateIPC = true;
     PrivateTmp = true;
-    ProtectControlGroups = "private";
+    ProcSubset = "pid";
+    ProtectControlGroups = "strict";
     ProtectHome = true;
     ProtectKernelLogs = true;
     ProtectKernelModules = true;
@@ -35,7 +38,10 @@ let
     ];
     RestrictNamespaces = true;
     RestrictSUIDSGID = true;
+    RuntimeDirectoryMode = "0700";
     StateDirectoryMode = "0700";
+    # Keep SIGSYS default (overriding upstream EPERM) so kernel SECCOMP audit records fire.
+    SystemCallErrorNumber = "";
     # Re-allow pipe/pipe2 after ~@ipc so shell pipelines and runtimes keep working
     # while POSIX mqueues, memfd_create, and process_madvise stay blocked.
     SystemCallFilter = [
@@ -44,20 +50,30 @@ let
       "~@aio"
       "~@keyring"
       "~@ipc"
+      "~@memlock"
+      "~@resources"
+      "~@setuid"
       "pipe"
       "pipe2"
     ];
     UMask = "0077";
   };
 
-  base = service // {
+  oneshot = service // {
+    Type = "oneshot";
     TimeoutStartSec = "1m";
   };
+
+  # Override upstream NixOS module hardening defaults (priority 100).
+  # Pass only hardening exceptions here; merge unit execution settings
+  # (LoadCredential, ExecStartPre, StateDirectory, etc.) with `//` so
+  # standard NixOS module merging applies to them.
+  override = lib: exceptions: lib.mapAttrs (_: lib.mkOverride 90) (service // exceptions);
 in
 {
-  inherit process service base;
+  inherit service oneshot override;
 
-  backup = base // {
+  backup = oneshot // {
     # Read service-owned state and connect to Knot's control socket without
     # retaining mount, ptrace, network-administration, or other capabilities.
     CapabilityBoundingSet = [
@@ -67,8 +83,9 @@ in
     TimeoutStartSec = "10m";
   };
 
-  notification = base // {
+  notification = oneshot // {
     DynamicUser = true;
+    PrivateUsers = true;
     MemoryMax = "64M";
     TasksMax = 32;
     TimeoutStartSec = "90s";

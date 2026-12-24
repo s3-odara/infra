@@ -9,6 +9,7 @@ in
   # dbus-broker, emits audit records, and activates systemd units.
   systemd.services.dbus-broker.serviceConfig = systemdHardening // {
     # dbus-broker drops to messagebus and inspects /proc/<pid> of peer clients.
+    ProcSubset = "all";
     ProtectProc = "default";
     CapabilityBoundingSet = [
       "CAP_AUDIT_WRITE"
@@ -54,6 +55,7 @@ in
       # Follow GC root symlinks under /root and /home (e.g. flake-registry.json).
       ProtectHome = "read-only";
       # GC's findRuntimeRoots() scans /proc/<pid> of all running processes.
+      ProcSubset = "all";
       ProtectProc = "default";
       ReadWritePaths = [ "/nix" ];
       RestrictAddressFamilies = systemdHardening.RestrictAddressFamilies ++ [ "AF_NETLINK" ];

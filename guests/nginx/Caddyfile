@@ -37,7 +37,7 @@
 }
 
 (web_tls) {
-	tls /var/lib/acme/matrix.odarah.org/fullchain.pem /var/lib/acme/matrix.odarah.org/key.pem
+	tls /run/credentials/caddy.service/tls-cert /run/credentials/caddy.service/tls-key
 	# Clear the previous 30-day HTTP/3 advertisement during the transition.
 	header Alt-Svc clear
 	header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"

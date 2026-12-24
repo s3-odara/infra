@@ -9,6 +9,7 @@
 let
   certificates = import ../../modules/certificates.nix { inherit lib; };
   topology = import ../../modules/topology.nix;
+  systemdHardening = import ../../modules/systemd-hardening.nix;
   privateAddress = topology.guestAddress "rtc";
   privateAddressIPv6 = topology.guestAddressIPv6 "rtc";
   inherit (topology.guests.rtc.public_udp_port_ranges) relay media;
@@ -94,33 +95,32 @@ in
   };
 
   systemd.services.livekit = {
-    serviceConfig = {
-      DynamicUser = lib.mkForce false;
-      User = "livekit";
-      Group = "livekit";
-      CapabilityBoundingSet = "";
-      InaccessiblePaths = [
-        "-/etc/nixos-secrets"
-        "-/var/lib/sops-nix"
-      ];
-      NoNewPrivileges = true;
-      PrivateIPC = true;
-      PrivateTmp = true;
-      ProtectProc = "invisible";
-      ProtectSystem = "strict";
-      RemoveIPC = true;
-      RestrictSUIDSGID = true;
-      LoadCredential = [
-        "turn-secret:${config.sops.secrets.turn_external_secret.path}"
-      ];
-    };
+    serviceConfig =
+      systemdHardening.override lib {
+        DynamicUser = false;
+        InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
+          "-/var/lib/eturnal"
+          "-/run/eturnal"
+        ];
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_INET6"
+          "AF_NETLINK"
+        ];
+      }
+      // {
+        User = "livekit";
+        Group = "livekit";
+        LoadCredential = [
+          "turn-secret:${config.sops.secrets.turn_external_secret.path}"
+        ];
+      };
   };
 
   infra.guest.acme = {
     enable = true;
     inherit (certificates.profiles.rtc) domain extraDomainNames;
-    # Refresh the systemd TLS credentials before eturnal reloads its PEM file.
-    reloadServices = [ "eturnal.service" ];
+    consumer = "eturnal";
     serviceLabel = "turn";
   };
 

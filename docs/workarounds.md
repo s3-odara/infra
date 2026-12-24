@@ -119,7 +119,7 @@
 ### Prosody の `http_external_url` を明示する
 
 - **箇所**: `guests/prosody/configuration.nix`
-- **理由**: `net_multiplex` が 443 を所有すると Prosody の port manager から有効な HTTPS service が見えず、`module:http_url()` が `http://disabled.invalid/` を返して招待ページ・ファイル共有 URL が壊れる。
+- **理由**: `net_multiplex` が多重化 TLS ポート（5281）を所有すると Prosody の port manager から有効な HTTPS service が見えず、`module:http_url()` が `http://disabled.invalid/` を返して招待ページ・ファイル共有 URL が壊れる。
 - **対応**: main virtual host と HTTP file share に公開 HTTPS URL を明示する。
 - **撤去条件**: `net_multiplex` 使用時も正しい external URL を解決できるようになったとき。
 
@@ -160,13 +160,6 @@
 - **撤去条件**: サポート対象の iOS 実機で、この分岐を外しても画面のボタンから一度だけ送信され、そのまま次の文字を入力でき、IME 変換中の操作でも誤送信や入力不能が起きないことを確認できたとき。
 
 ## ハードニング上の互換性緩和
-
-### LXCFS のため Yama `ptrace_scope` を 2 にする
-
-- **箇所**: `modules/host/hardening.nix`
-- **理由**: `kernel.yama.ptrace_scope=3` では LXCFS が動作しない。
-- **対応**: `2` に留める。
-- **撤去条件**: LXCFS が scope 3 で動作するか、LXCFS を使わなくなったとき。
 
 ### Incus ゲストの `console-getty` を無効化する
 

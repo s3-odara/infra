@@ -11,6 +11,7 @@ let
   topology = import ../../modules/topology.nix;
   host = topology.hosts.${hostName};
   maintenanceSchedule = import ../../modules/maintenance-schedule.nix;
+  systemdHardening = import ../../modules/systemd-hardening.nix;
 in
 {
   infra.guest.egressPolicy.users.prosody = {
@@ -100,8 +101,8 @@ in
     httpPorts = [ ];
     httpsPorts = [ ];
     ssl = {
-      cert = "/var/lib/acme/xmpp.odarah.org/fullchain.pem";
-      key = "/var/lib/acme/xmpp.odarah.org/key.pem";
+      cert = "/run/credentials/prosody.service/tls-cert";
+      key = "/run/credentials/prosody.service/tls-key";
     };
     allowRegistration = true;
     authentication = "internal_hashed";
@@ -126,7 +127,7 @@ in
             abuse = { "xmpp:odara@xmpp.odarah.org" };
           }
           site_name = "odarah.org XMPP"
-          -- net_multiplex owns port 443, so no active https service exists for
+          -- net_multiplex owns port 5281, so no active https service exists for
           -- module:http_url() to discover; without this it returns http://disabled.invalid/
           http_external_url = "https://xmpp.odarah.org/"
           invites_page = "https://xmpp.odarah.org/invites_page?{invite.token}"
@@ -166,7 +167,7 @@ in
     httpFileShare = {
       domain = "share.xmpp.odarah.org";
       # Without this, upload slot URLs point at http://disabled.invalid/ because
-      # net_multiplex owns port 443 and portmanager sees no active https service
+      # net_multiplex owns port 5281 and portmanager sees no active https service
       http_external_url = "https://share.xmpp.odarah.org/";
       size_limit = 100 * 1024 * 1024;
       daily_quota = 1024 * 1024 * 1024;
@@ -204,7 +205,7 @@ in
       -- The generated config lives in /run/prosody; don't resolve certs relative to it.
       certificates = "/etc/prosody/certs"
       use_dane = false
-      ssl_ports = { 443 }
+      ssl_ports = { 5281 }
       ssl_ssl = { protocol = "tlsv1_3" } -- HTTPS and XMPP on the shared listener
       c2s_direct_tls_ports = { 5223 }
       c2s_ssl = { protocol = "tlsv1_3" }
@@ -233,8 +234,7 @@ in
   infra.guest.acme = {
     enable = true;
     inherit (certificates.profiles.prosody) domain extraDomainNames;
-    group = "prosody";
-    reloadServices = [ "prosody.service" ];
+    consumer = "prosody";
     serviceLabel = "xmpp";
   };
 
@@ -274,39 +274,23 @@ in
   };
 
   systemd.services.prosody = {
-    after = [ "acme-xmpp.odarah.org.service" ];
-    wants = [ "acme-xmpp.odarah.org.service" ];
+    wants = [ "acme-${certificates.profiles.prosody.domain}.service" ];
     preStart = lib.mkAfter ''
       ${lib.getExe' config.services.prosody.package "prosodyctl"} \
         --config /run/prosody/prosody.cfg.lua \
         check config
     '';
-    serviceConfig = {
-      EnvironmentFile = config.sops.templates."prosody.env".path;
-      RuntimeDirectoryMode = "0700";
-      StateDirectoryMode = "0700";
-      UMask = "0077";
-
-      CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
-      LockPersonality = true;
-      NoNewPrivileges = true;
-      ProtectClock = true;
-      ProtectKernelLogs = true;
-      ProtectProc = "invisible";
-      ProtectSystem = "strict";
-      RemoveIPC = true;
-      RestrictAddressFamilies = [
-        "AF_UNIX"
-        "AF_INET"
-        "AF_INET6"
-        # Preserve local interface discovery via getifaddrs().
-        "AF_NETLINK"
-      ];
-      SystemCallArchitectures = "native";
-      SystemCallFilter = [
-        "@system-service"
-        "~@privileged"
-      ];
-    };
+    serviceConfig =
+      systemdHardening.override lib {
+        PrivateUsers = true;
+        RestrictAddressFamilies = systemdHardening.service.RestrictAddressFamilies ++ [
+          # Preserve local interface discovery via getifaddrs().
+          "AF_NETLINK"
+        ];
+      }
+      // {
+        EnvironmentFile = config.sops.templates."prosody.env".path;
+        ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
+      };
   };
 }

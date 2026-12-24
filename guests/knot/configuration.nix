@@ -17,8 +17,10 @@ let
   dnssecHealthCheck = pkgs.writeShellScript "check-knot-dnssec-health" ''
     set -euo pipefail
 
+    # Use --socket directly because /etc/knot/knot.conf includes a credential
+    # path only mounted inside knot.service.
     for zone in odarah.org. _acme-challenge.odarah.org.; do
-      ${pkgs.knot-dns}/bin/knotc --mono zone-read "$zone" |
+      ${pkgs.knot-dns}/bin/knotc --socket /run/knot/knot.sock zone-read "$zone" |
         ${pkgs.gnused}/bin/sed 's/^\[[^]]*\] //' |
         ${pkgs.ldns.examples}/bin/ldns-verify-zone -e P4D
     done
@@ -53,16 +55,14 @@ in
             algorithm: hmac-sha256
             secret: ${config.sops.placeholder.rtc_tsig_secret}
       '';
-      owner = "knot";
-      group = "knot";
       mode = "0400";
-      restartUnits = [ "knot.service" ];
+      reloadUnits = [ "knot.service" ];
     };
   };
 
   services.knot = {
     enable = true;
-    keyFiles = [ config.sops.templates."knot-acme-tsig.conf".path ];
+    keyFiles = [ "/run/credentials/knot.service/knot-acme-tsig.conf" ];
 
     settings = {
       server = {
@@ -180,8 +180,9 @@ in
     displayName = "Knot";
     extraUnitDeps = [ "knot.service" ];
     # knotd performs zone-backup with its own writable StateDirectory.
+    # Use --socket directly because /etc/knot/knot.conf includes knot.service's credential.
     prepareCommand = ''
-      ${pkgs.knot-dns}/bin/knotc -b -f zone-backup \
+      ${pkgs.knot-dns}/bin/knotc --socket /run/knot/knot.sock -b -f zone-backup \
         +backupdir ${backupDirectory} \
         +zonefile \
         +journal \
@@ -202,17 +203,31 @@ in
     # keyFiles contain a runtime SOPS template, so the module cannot validate
     # the complete configuration in the Nix build sandbox. Validate it before
     # start.
-    knot.serviceConfig.ExecStartPre = "${pkgs.knot-dns}/bin/knotc --config=/etc/knot/knot.conf conf-check";
+    knot.serviceConfig =
+      systemdHardening.override lib {
+        CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
+        # knotd attempts to pin worker threads with sched_setaffinity and handles
+        # EPERM gracefully without dying to SIGSYS.
+        SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "~sched_setaffinity:EPERM" ];
+      }
+      // {
+        LoadCredential = [
+          "knot-acme-tsig.conf:${config.sops.templates."knot-acme-tsig.conf".path}"
+        ];
+        # knotc reload re-reads the config and its included credential file.
+        RefreshOnReload = "credentials";
+        ExecStartPre = "${pkgs.knot-dns}/bin/knotc --config=/etc/knot/knot.conf conf-check";
+      };
 
     knot-dnssec-health-check = {
       wants = [ "knot.service" ];
       after = [ "knot.service" ];
       unitConfig.OnFailure = "knot-dnssec-failure-notify.service";
-      serviceConfig = systemdHardening.base // {
-        Type = "oneshot";
+      serviceConfig = systemdHardening.oneshot // {
         User = "knot";
         Group = "knot";
         PrivateNetwork = true;
+        PrivateUsers = true;
         RestrictAddressFamilies = [ "AF_UNIX" ];
         MemoryMax = "256M";
         TasksMax = 64;
@@ -221,7 +236,6 @@ in
     };
 
     knot-dnssec-failure-notify.serviceConfig = systemdHardening.notification // {
-      Type = "oneshot";
       LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
       ExecStart = "${pkgs.infra.notify-ntfy}/bin/notify-ntfy --topic-file %d/ntfy-topic -- \"Knot DNSSEC signing health check failed\"";
     };

@@ -66,6 +66,7 @@ in
       StateDirectory = "btrfs-balance";
       StateDirectoryMode = "0700";
       CapabilityBoundingSet = [ "CAP_SYS_ADMIN" ];
+      PrivateNetwork = true;
       RestrictAddressFamilies = "none";
       Nice = 19;
       IOSchedulingClass = "idle";

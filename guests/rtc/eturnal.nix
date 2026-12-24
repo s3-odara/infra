@@ -9,6 +9,7 @@
 let
   certificates = import ../../modules/certificates.nix { inherit lib; };
   topology = import ../../modules/topology.nix;
+  systemdHardening = (import ../../modules/systemd-hardening.nix).service;
   eturnal = pkgs.infra.eturnal;
   settingsFormat = pkgs.formats.yaml { };
   privateAddress = topology.guestAddress "rtc";
@@ -82,10 +83,7 @@ in
       "acme-${turnHost}.service"
       "network-online.target"
     ];
-    after = [
-      "acme-${turnHost}.service"
-      "network-online.target"
-    ];
+    after = [ "network-online.target" ];
 
     environment = {
       ETURNAL_ETC_DIR = "/etc/eturnal";
@@ -97,63 +95,32 @@ in
       exec ${lib.getExe' eturnal "eturnalctl"} foreground
     '';
 
-    serviceConfig = {
+    serviceConfig = systemdHardening // {
       Type = "notify";
       User = "eturnal";
       Group = "eturnal";
       Environment = [ "HOME=/var/lib/eturnal" ];
       LoadCredential = [
         "turn-secret:${config.sops.secrets.turn_external_secret.path}"
-        "tls-cert:/var/lib/acme/${turnHost}/fullchain.pem"
-        "tls-key:/var/lib/acme/${turnHost}/key.pem"
       ];
 
       ExecReload = "${lib.getExe' eturnal "eturnalctl"} reload";
       ExecStop = "${lib.getExe' eturnal "eturnalctl"} stop";
-      RefreshOnReload = "credentials";
       Restart = "on-failure";
       RestartSec = "3s";
       WatchdogSec = "30s";
       LimitNOFILE = 50000;
       RuntimeDirectory = "eturnal";
-      RuntimeDirectoryMode = "0750";
       StateDirectory = "eturnal";
-      StateDirectoryMode = "0750";
-      UMask = "0077";
 
-      NoNewPrivileges = true;
-      PrivateDevices = true;
-      PrivateTmp = true;
+      # Erlang/BEAM's BEAMASM JIT requires RWX mappings and memfd_create(MFD_EXEC).
+      MemoryDenyWriteExecute = false;
       PrivateUsers = true;
-      ProtectClock = true;
-      ProtectControlGroups = true;
-      ProtectHome = true;
-      ProtectHostname = true;
-      ProtectKernelLogs = true;
-      ProtectKernelModules = true;
-      ProtectKernelTunables = true;
-      ProtectProc = "invisible";
-      ProtectSystem = "strict";
-      ProcSubset = "pid";
-      RemoveIPC = true;
-      RestrictAddressFamilies = [
-        "AF_INET"
-        "AF_INET6"
-        "AF_UNIX"
-        "AF_NETLINK"
+      RestrictAddressFamilies = systemdHardening.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
+      SystemCallFilter = systemdHardening.SystemCallFilter ++ [
+        # BEAMASM JIT allocates dual-mapped code memory via memfd_create("vmem").
+        "memfd_create"
       ];
-      RestrictNamespaces = true;
-      RestrictRealtime = true;
-      RestrictSUIDSGID = true;
-      LockPersonality = true;
-      SystemCallArchitectures = "native";
-      SystemCallFilter = [
-        "@system-service"
-        "~@privileged"
-        "@resources"
-        "chown"
-      ];
-      CapabilityBoundingSet = [ "" ];
     };
   };
 }

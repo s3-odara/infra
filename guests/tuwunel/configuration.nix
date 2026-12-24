@@ -17,23 +17,19 @@ let
   tuwunelLocalAddr = "127.0.0.1:${toString tuwunelLocalPort}";
   botHardening = systemdHardening.service // {
     RestrictAddressFamilies = [ "AF_INET" ];
-    ProcSubset = "pid";
-    SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "~@resources" ];
   };
   tuwunelAdminService = {
     requires = [ "tuwunel.service" ];
     after = [ "tuwunel.service" ];
     unitConfig.ConditionPathExists = config.sops.secrets.tuwunel_admin_access_token.path;
     environment.TUWUNEL_ADMIN_API_ADDR = tuwunelLocalAddr;
-    serviceConfig = systemdHardening.base // {
+    serviceConfig = systemdHardening.service // {
       User = "tuwunel-admin";
       Group = "tuwunel-admin";
       LoadCredential = [
         "tuwunel-admin-token:${config.sops.secrets.tuwunel_admin_access_token.path}"
       ];
       RestrictAddressFamilies = [ "AF_INET" ];
-      ProcSubset = "pid";
-      SystemCallFilter = systemdHardening.base.SystemCallFilter ++ [ "~@resources" ];
     };
   };
 in
@@ -223,7 +219,7 @@ in
         "turns:turn.odarah.org:5349?transport=tcp"
       ];
       turn_ttl = 86400;
-      turn_secret_file = config.sops.secrets.turn_external_secret.path;
+      turn_secret_file = "/run/credentials/tuwunel.service/turn-secret";
       well_known.client = "https://matrix.odarah.org";
       well_known.rtc_transports = [
         # Needed for Element Call 0.28.1/0.28.2; 0.29+ uses the m.livekit transport
@@ -244,19 +240,29 @@ in
 
   # The module creates /var/lib/tuwunel before start and runs this as its user.
   systemd.services.tuwunel = {
-    serviceConfig = {
-      CapabilityBoundingSet = "";
-      StateDirectory = [ "tuwunel-backups" ];
-      ExecStartPre = pkgs.writeShellScript "tuwunel-registration-token" ''
-        set -eu
-        if ! test -s ${lib.escapeShellArg registrationToken}; then
-          umask 077
-          ${lib.getExe pkgs.openssl} rand -hex 32 > ${lib.escapeShellArg "${registrationToken}.new"}
-          ${pkgs.coreutils}/bin/chmod 0600 ${lib.escapeShellArg "${registrationToken}.new"}
-          ${pkgs.coreutils}/bin/mv ${lib.escapeShellArg "${registrationToken}.new"} ${lib.escapeShellArg registrationToken}
-        fi
-      '';
-    };
+    serviceConfig =
+      systemdHardening.override lib {
+        SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [
+          "~@clock @debug @module @mount @reboot @swap @cpu-emulation @obsolete @timer @chown"
+          # tuwunel's core_affinity panics if sched_setaffinity returns EPERM.
+          "sched_setaffinity"
+        ];
+      }
+      // {
+        StateDirectory = [ "tuwunel-backups" ];
+        LoadCredential = [
+          "turn-secret:${config.sops.secrets.turn_external_secret.path}"
+        ];
+        ExecStartPre = pkgs.writeShellScript "tuwunel-registration-token" ''
+          set -eu
+          if ! test -s ${lib.escapeShellArg registrationToken}; then
+            umask 077
+            ${lib.getExe pkgs.openssl} rand -hex 32 > ${lib.escapeShellArg "${registrationToken}.new"}
+            ${pkgs.coreutils}/bin/chmod 0600 ${lib.escapeShellArg "${registrationToken}.new"}
+            ${pkgs.coreutils}/bin/mv ${lib.escapeShellArg "${registrationToken}.new"} ${lib.escapeShellArg registrationToken}
+          fi
+        '';
+      };
   };
 
   systemd.services.tuwunel-online-backup = {
@@ -264,8 +270,7 @@ in
     requires = [ "tuwunel.service" ];
     after = [ "tuwunel.service" ];
     unitConfig.OnFailure = "backup-failure-notify@%n.service";
-    serviceConfig = systemdHardening.base // {
-      Type = "oneshot";
+    serviceConfig = systemdHardening.oneshot // {
       TimeoutStartSec = "10m";
       ExecStart = "${pkgs.systemd}/bin/systemctl kill --kill-whom=main --signal=SIGUSR2 tuwunel.service";
       PrivateNetwork = true;
@@ -300,9 +305,6 @@ in
   sops = {
     secrets = {
       turn_external_secret = {
-        owner = "tuwunel";
-        group = "tuwunel";
-        mode = "0400";
         restartUnits = [ "tuwunel.service" ];
       };
       matrix_bot_device_id = {

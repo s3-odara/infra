@@ -128,7 +128,6 @@ let
       serviceConfig =
         systemdHardening.backup
         // {
-          Type = "oneshot";
           EnvironmentFile = config.sops.templates."restic-r2.env".path;
           ExecStart = execStart;
         }
@@ -295,7 +294,6 @@ in
 
       systemd.services = {
         "backup-failure-notify@".serviceConfig = systemdHardening.notification // {
-          Type = "oneshot";
           LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
           ExecStart = "${pkgs.infra.notify-ntfy}/bin/notify-ntfy --topic-file %d/ntfy-topic -- \"${cfg.displayName} backup failed\"";
         };
@@ -305,11 +303,12 @@ in
           execStart = dailyBackupScript;
           environment = {
             RESTIC_REPOSITORY = resticRepository;
-            RESTIC_PASSWORD_FILE = config.sops.secrets.restic_repository_password.path;
+            RESTIC_PASSWORD_FILE = "%d/restic-password";
             RESTIC_CACHE_DIR = resticCacheDir;
           };
           extraServiceConfig = {
             CacheDirectory = resticCacheName;
+            LoadCredential = [ "restic-password:${config.sops.secrets.restic_repository_password.path}" ];
           };
         };
 

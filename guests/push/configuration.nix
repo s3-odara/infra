@@ -8,7 +8,7 @@
 let
   certificates = import ../../modules/certificates.nix { inherit lib; };
   topology = import ../../modules/topology.nix;
-  hardening = (import ../../modules/systemd-hardening.nix).service;
+  hardening = import ../../modules/systemd-hardening.nix;
   endpointHost = certificates.pushEndpointHost;
   pushAddress = topology.guestAddress "push";
   nginxAddress = topology.guestAddress "nginx";
@@ -30,16 +30,13 @@ let
       "network-online.target"
       "redis-push.service"
     ];
-    serviceConfig = hardening // {
+    serviceConfig = hardening.service // {
       User = name;
       Restart = "on-failure";
       RestartSec = "5s";
       EnvironmentFile = config.sops.templates."${name}.env".path;
       ExecStart = "${pkgs.autopush-rs}/bin/${name}";
-      RestrictAddressFamilies = [
-        "AF_UNIX"
-        "AF_INET"
-      ];
+      RestrictAddressFamilies = [ "AF_INET" ];
     };
   };
 in
@@ -130,8 +127,12 @@ in
   };
 
   systemd.services = {
-    # Start with the common allow-list, then apply the Redis module's deny-list.
-    redis-push.serviceConfig.SystemCallFilter = lib.mkBefore hardening.SystemCallFilter;
+    redis-push.serviceConfig = hardening.override lib {
+      RestrictAddressFamilies = [
+        "AF_UNIX"
+        "AF_INET"
+      ];
+    };
 
     autoconnect = pushUnit "autoconnect" // {
       environment = {
@@ -163,7 +164,7 @@ in
         "network-online.target"
         "autoendpoint.service"
       ];
-      serviceConfig = hardening // {
+      serviceConfig = hardening.service // {
         User = "matrix-push-gateway";
         ExecStart = "${lib.getExe gatewayPackage} -c ${gatewayConfig}";
         Restart = "on-failure";
