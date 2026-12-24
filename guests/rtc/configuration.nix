@@ -95,33 +95,32 @@ in
   };
 
   systemd.services.livekit = {
-    serviceConfig = systemdHardening.override lib {
-      DynamicUser = false;
-      User = "livekit";
-      Group = "livekit";
-      InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
-        "-/run/secrets"
-        "-/run/secrets.d"
-        "-/var/lib/acme"
-        "-/var/lib/eturnal"
-        "-/run/eturnal"
-      ];
-      RestrictAddressFamilies = [
-        "AF_INET"
-        "AF_INET6"
-        "AF_NETLINK"
-      ];
-      LoadCredential = lib.mkAfter [
-        "turn-secret:${config.sops.secrets.turn_external_secret.path}"
-      ];
-    };
+    serviceConfig =
+      systemdHardening.override lib {
+        DynamicUser = false;
+        InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
+          "-/var/lib/eturnal"
+          "-/run/eturnal"
+        ];
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_INET6"
+          "AF_NETLINK"
+        ];
+      }
+      // {
+        User = "livekit";
+        Group = "livekit";
+        LoadCredential = [
+          "turn-secret:${config.sops.secrets.turn_external_secret.path}"
+        ];
+      };
   };
 
   infra.guest.acme = {
     enable = true;
     inherit (certificates.profiles.rtc) domain extraDomainNames;
-    # Refresh the systemd TLS credentials before eturnal reloads its PEM file.
-    reloadServices = [ "eturnal.service" ];
+    consumer = "eturnal";
     serviceLabel = "turn";
   };
 

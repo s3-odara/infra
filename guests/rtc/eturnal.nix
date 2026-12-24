@@ -83,10 +83,7 @@ in
       "acme-${turnHost}.service"
       "network-online.target"
     ];
-    after = [
-      "acme-${turnHost}.service"
-      "network-online.target"
-    ];
+    after = [ "network-online.target" ];
 
     environment = {
       ETURNAL_ETC_DIR = "/etc/eturnal";
@@ -105,13 +102,10 @@ in
       Environment = [ "HOME=/var/lib/eturnal" ];
       LoadCredential = [
         "turn-secret:${config.sops.secrets.turn_external_secret.path}"
-        "tls-cert:/var/lib/acme/${turnHost}/fullchain.pem"
-        "tls-key:/var/lib/acme/${turnHost}/key.pem"
       ];
 
       ExecReload = "${lib.getExe' eturnal "eturnalctl"} reload";
       ExecStop = "${lib.getExe' eturnal "eturnalctl"} stop";
-      RefreshOnReload = "credentials";
       Restart = "on-failure";
       RestartSec = "3s";
       WatchdogSec = "30s";
@@ -119,11 +113,6 @@ in
       RuntimeDirectory = "eturnal";
       StateDirectory = "eturnal";
 
-      InaccessiblePaths = systemdHardening.InaccessiblePaths ++ [
-        "-/run/secrets"
-        "-/run/secrets.d"
-        "-/var/lib/acme"
-      ];
       # Erlang/BEAM's BEAMASM JIT requires RWX mappings and memfd_create(MFD_EXEC).
       MemoryDenyWriteExecute = false;
       PrivateUsers = true;

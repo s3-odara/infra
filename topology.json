@@ -83,8 +83,7 @@
         { "protocol": "tcp", "port": "5270" }
       ],
       "private_ports": [
-        { "protocol": "tcp", "port": "80", "source": "nginx" },
-        { "protocol": "tcp", "port": "443", "source": "nginx" }
+        { "protocol": "tcp", "port": "5281", "source": "nginx" }
       ],
       "allowed_egress_peers": ["knot"]
     },
@@ -155,7 +154,6 @@
         "media": { "start": 50100, "end": 50200 }
       },
       "private_ports": [
-        { "protocol": "tcp", "port": "80", "source": "nginx" },
         { "protocol": "tcp", "port": "7880", "source": "nginx" },
         { "protocol": "tcp", "port": "7880", "source": "tuwunel" }
       ],

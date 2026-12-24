@@ -10,11 +10,15 @@ let
   };
 
   service = process // {
+    AmbientCapabilities = "";
     CacheDirectoryMode = "0700";
     CapabilityBoundingSet = "";
     DevicePolicy = "closed";
     InaccessiblePaths = [
       "-/etc/nixos-secrets"
+      "-/run/secrets"
+      "-/run/secrets.d"
+      "-/var/lib/acme"
       "-/var/lib/sops-nix"
     ];
     LogsDirectoryMode = "0700";
@@ -50,6 +54,7 @@ let
       "~@aio"
       "~@keyring"
       "~@ipc"
+      "~@memlock"
       "~@resources"
       "~@setuid"
       "pipe"
@@ -58,27 +63,26 @@ let
     UMask = "0077";
   };
 
-  base = service // {
+  oneshot = service // {
+    Type = "oneshot";
     TimeoutStartSec = "1m";
   };
 
-  # Override upstream NixOS module defaults (priority 100) while preserving
-  # explicit module merge helpers (mkForce, mkAfter, mkBefore, mkDefault).
-  override =
-    lib: extra:
-    lib.mapAttrs (
-      _: value: if lib.isAttrs value && value ? _type then value else lib.mkOverride 90 value
-    ) (service // extra);
+  # Override upstream NixOS module hardening defaults (priority 100).
+  # Pass only hardening exceptions here; merge unit execution settings
+  # (LoadCredential, ExecStartPre, StateDirectory, etc.) with `//` so
+  # standard NixOS module merging applies to them.
+  override = lib: exceptions: lib.mapAttrs (_: lib.mkOverride 90) (service // exceptions);
 in
 {
   inherit
     process
     service
-    base
+    oneshot
     override
     ;
 
-  backup = base // {
+  backup = oneshot // {
     # Read service-owned state and connect to Knot's control socket without
     # retaining mount, ptrace, network-administration, or other capabilities.
     CapabilityBoundingSet = [
@@ -88,8 +92,7 @@ in
     TimeoutStartSec = "10m";
   };
 
-  notification = base // {
-    Type = "oneshot";
+  notification = oneshot // {
     DynamicUser = true;
     PrivateUsers = true;
     MemoryMax = "64M";

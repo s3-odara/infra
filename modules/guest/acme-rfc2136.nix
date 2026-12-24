@@ -46,16 +46,9 @@ in
       description = "SOPS secret name holding the TSIG secret.";
     };
 
-    group = lib.mkOption {
-      type = lib.types.nullOr lib.types.str;
-      default = null;
-      description = "Optional group owning the ACME certificate directory.";
-    };
-
-    reloadServices = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [ ];
-      description = "Systemd units reloaded after certificate renewal.";
+    consumer = lib.mkOption {
+      type = lib.types.str;
+      description = "Systemd service name (without .service) receiving tls-cert/tls-key credentials and reloaded on renewal.";
     };
 
     serviceLabel = lib.mkOption {
@@ -80,7 +73,8 @@ in
       acceptTerms = true;
       defaults.email = "hostmaster@s3-odara.net";
       certs.${cfg.domain} = {
-        inherit (cfg) extraDomainNames reloadServices webroot;
+        inherit (cfg) extraDomainNames webroot;
+        reloadServices = [ "${cfg.consumer}.service" ];
         dnsProvider = "rfc2136";
         environmentFile = acmeDnsEnvironment;
         credentialFiles.DNSUPDATE_TSIG_SECRET_FILE = config.sops.secrets.${cfg.tsigSecretName}.path;
@@ -88,31 +82,43 @@ in
         extraLegoRenewFlags = [ "--reuse-key" ];
         renewInterval = "*-*-* 00,06,12,18:00:00";
         renewJitter = "1h";
-      }
-      // lib.optionalAttrs (cfg.group != null) {
-        inherit (cfg) group;
+      };
+    };
+
+    systemd.services.${cfg.consumer} = {
+      after = [ "acme-${cfg.domain}.service" ];
+      serviceConfig = {
+        LoadCredential = [
+          "tls-cert:/var/lib/acme/${cfg.domain}/fullchain.pem"
+          "tls-key:/var/lib/acme/${cfg.domain}/key.pem"
+        ];
+        RefreshOnReload = "credentials";
       };
     };
 
     systemd.timers."acme-renew-${cfg.domain}".timerConfig.AccuracySec = lib.mkForce "1s";
     systemd.services."acme-order-renew-${cfg.domain}" = {
-      serviceConfig = systemdHardening.override lib {
-        RestrictAddressFamilies = systemdHardening.service.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
-        StateDirectoryMode = "0750";
-        UMask = "0022";
-        SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "@chown" ];
-        Restart = "on-failure";
-        RestartSteps = 4;
-        RestartMaxDelaySec = "6h";
-        LoadCredential = lib.mkAfter [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
-        ExecStopPost = pkgs.writeShellScript "notify-acme-failure-${cfg.serviceLabel}" ''
-          if [ "$SERVICE_RESULT" != "success" ]; then
-            ${pkgs.infra.notify-ntfy}/bin/notify-ntfy \
-              --topic-file "$CREDENTIALS_DIRECTORY/ntfy-topic" \
-              -- "TLS certificate renewal failed for ${cfg.serviceLabel} (${cfg.domain})." || true
-          fi
-        '';
-      };
+      serviceConfig =
+        systemdHardening.override lib {
+          InaccessiblePaths = lib.remove "-/var/lib/acme" systemdHardening.service.InaccessiblePaths;
+          RestrictAddressFamilies = systemdHardening.service.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
+          StateDirectoryMode = "0750";
+          UMask = "0022";
+          SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "@chown" ];
+        }
+        // {
+          Restart = "on-failure";
+          RestartSteps = 4;
+          RestartMaxDelaySec = "6h";
+          LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
+          ExecStopPost = pkgs.writeShellScript "notify-acme-failure-${cfg.serviceLabel}" ''
+            if [ "$SERVICE_RESULT" != "success" ]; then
+              ${pkgs.infra.notify-ntfy}/bin/notify-ntfy \
+                --topic-file "$CREDENTIALS_DIRECTORY/ntfy-topic" \
+                -- "TLS certificate renewal failed for ${cfg.serviceLabel} (${cfg.domain})." || true
+            fi
+          '';
+        };
 
       unitConfig.StartLimitIntervalSec = 0;
     };

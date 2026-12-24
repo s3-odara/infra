@@ -50,17 +50,20 @@ in
   systemd.services.rustical = {
     wants = [ "network-online.target" ];
     after = [ "network-online.target" ];
-    serviceConfig = systemdHardening.override lib {
-      DynamicUser = false;
-      User = "rustical";
-      Group = "rustical";
-      RuntimeDirectory = "";
-      RestrictAddressFamilies = [
-        "AF_UNIX"
-        "AF_INET"
-      ];
-      RestartSec = "5s";
-    };
+    serviceConfig =
+      systemdHardening.override lib {
+        DynamicUser = false;
+        RuntimeDirectory = "";
+        RestrictAddressFamilies = [
+          "AF_UNIX"
+          "AF_INET"
+        ];
+      }
+      // {
+        User = "rustical";
+        Group = "rustical";
+        RestartSec = "5s";
+      };
   };
 
   infra.guest.backup = {

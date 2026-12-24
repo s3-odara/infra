@@ -128,7 +128,6 @@ let
       serviceConfig =
         systemdHardening.backup
         // {
-          Type = "oneshot";
           EnvironmentFile = config.sops.templates."restic-r2.env".path;
           ExecStart = execStart;
         }
@@ -304,11 +303,12 @@ in
           execStart = dailyBackupScript;
           environment = {
             RESTIC_REPOSITORY = resticRepository;
-            RESTIC_PASSWORD_FILE = config.sops.secrets.restic_repository_password.path;
+            RESTIC_PASSWORD_FILE = "%d/restic-password";
             RESTIC_CACHE_DIR = resticCacheDir;
           };
           extraServiceConfig = {
             CacheDirectory = resticCacheName;
+            LoadCredential = [ "restic-password:${config.sops.secrets.restic_repository_password.path}" ];
           };
         };
 

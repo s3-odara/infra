@@ -200,25 +200,28 @@ in
   # CAP_SYS_RESOURCE, nor RTC/PPS/PTP device access.
   # chronyc creates a reply socket under /run/chrony. Let the capability-free
   # health monitor use it through membership in the chrony group.
-  systemd.services.chronyd.serviceConfig = systemdHardening.override lib {
-    CapabilityBoundingSet = [
-      "CAP_CHOWN"
-      "CAP_DAC_OVERRIDE"
-      "CAP_SETGID"
-      "CAP_SETUID"
-      "CAP_SYS_TIME"
-    ];
-    DeviceAllow = [ ];
-    ProtectClock = false;
-    ReadWritePaths = lib.mkAfter [ "/run/chrony" ];
-    SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [
-      "@clock"
-      "@setuid"
-      "capset"
-      "@chown"
-    ];
-    UMask = "0007";
-  };
+  systemd.services.chronyd.serviceConfig =
+    systemdHardening.override lib {
+      CapabilityBoundingSet = [
+        "CAP_CHOWN"
+        "CAP_DAC_OVERRIDE"
+        "CAP_SETGID"
+        "CAP_SETUID"
+        "CAP_SYS_TIME"
+      ];
+      DeviceAllow = [ ];
+      ProtectClock = false;
+      SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [
+        "@clock"
+        "@setuid"
+        "capset"
+        "@chown"
+      ];
+      UMask = "0007";
+    }
+    // {
+      ReadWritePaths = [ "/run/chrony" ];
+    };
   systemd.tmpfiles.rules = [ "d /run/chrony 0770 chrony chrony - -" ];
 
   services.openssh = {

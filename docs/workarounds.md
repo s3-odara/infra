@@ -119,7 +119,7 @@
 ### Prosody の `http_external_url` を明示する
 
 - **箇所**: `guests/prosody/configuration.nix`
-- **理由**: `net_multiplex` が 443 を所有すると Prosody の port manager から有効な HTTPS service が見えず、`module:http_url()` が `http://disabled.invalid/` を返して招待ページ・ファイル共有 URL が壊れる。
+- **理由**: `net_multiplex` が多重化 TLS ポート（5281）を所有すると Prosody の port manager から有効な HTTPS service が見えず、`module:http_url()` が `http://disabled.invalid/` を返して招待ページ・ファイル共有 URL が壊れる。
 - **対応**: main virtual host と HTTP file share に公開 HTTPS URL を明示する。
 - **撤去条件**: `net_multiplex` 使用時も正しい external URL を解決できるようになったとき。
 

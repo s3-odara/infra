@@ -102,14 +102,36 @@ in
   infra.guest.acme = {
     enable = true;
     inherit (certificates.profiles.nginx) domain extraDomainNames;
-    group = "caddy";
-    reloadServices = [ "caddy.service" ];
+    consumer = "caddy";
     serviceLabel = "nginx";
   };
 
+  infra.guest.egressPolicy.users = {
+    ${config.services.nginx.user} = {
+      services = [ "nginx" ];
+      mode = "reply-only";
+      extraRules = [
+        "ip daddr 127.0.0.1 tcp dport { 8447, 9444, 9445, 9446 } counter accept"
+        "ip daddr ${prosodyAddress} tcp dport 5281 counter accept"
+        "ip daddr ${rtcAddress} tcp dport 5349 counter accept"
+      ];
+    };
+    caddy = {
+      services = [ "caddy" ];
+      mode = "reply-only";
+      extraRules = [
+        "ip daddr ${tuwunelAddress} tcp dport { 8008, 8081 } counter accept"
+        "ip daddr ${rtcAddress} tcp dport 7880 counter accept"
+        "ip daddr ${davAddress} tcp dport 4000 counter accept"
+        "ip daddr ${pushAddress} tcp dport { 8080, 8082, 8083 } counter accept"
+      ];
+    };
+  };
+
+  # Minimal local rules that the per-UID egress policy cannot express.
   networking.nftables = {
     enable = true;
-    tables.nginx-egress = {
+    tables.nginx-local = {
       family = "inet";
       content = ''
         chain push_endpoint_input {
@@ -124,58 +146,32 @@ in
           type filter hook output priority filter; policy accept;
           # Only nginx may reach the Caddy listener that trusts PROXY protocol.
           ip daddr 127.0.0.1 tcp dport 8447 meta skuid != "${config.services.nginx.user}" counter reject
-          meta skuid "${config.services.nginx.user}" jump nginx_egress
-          meta skuid "caddy" jump caddy_egress
-        }
-
-        chain nginx_egress {
-          # Preserve responses to TCP stream clients without granting arbitrary
-          # established outbound connections to the Nginx worker UID.
-          ct direction reply counter accept
-          ip daddr 127.0.0.1 tcp dport 8447 counter accept
-          ip daddr 127.0.0.1 tcp dport { 9444, 9445, 9446 } counter accept
-          ip daddr ${prosodyAddress} tcp dport 443 counter accept
-          ip daddr ${rtcAddress} tcp dport 5349 counter accept
-          counter reject with icmpx type admin-prohibited
-        }
-
-        chain caddy_egress {
-          ct direction reply counter accept
-          ip daddr ${tuwunelAddress} tcp dport { 8008, 8081 } counter accept
-          ip daddr ${rtcAddress} tcp dport 7880 counter accept
-          ip daddr ${davAddress} tcp dport 4000 counter accept
-          ip daddr ${pushAddress} tcp dport { 8080, 8082, 8083 } counter accept
-          counter reject with icmpx type admin-prohibited
         }
       '';
     };
     # Rewrite only the build-check copy, not the installed username rules.
     preCheckRuleset = ''
       substituteInPlace ruleset.conf \
-        --replace-fail 'meta skuid != "${config.services.nginx.user}"' 'meta skuid != 65534' \
-        --replace-fail 'meta skuid "${config.services.nginx.user}"' 'meta skuid 65534' \
-        --replace-fail 'meta skuid "caddy"' 'meta skuid 65534'
+        --replace-fail 'meta skuid != "${config.services.nginx.user}"' 'meta skuid != 65534'
     '';
   };
 
   systemd.services.nginx = {
-    bindsTo = [ "nftables.service" ];
-    after = [ "nftables.service" ];
-    serviceConfig = systemdHardening.override lib {
-      AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
-      CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
-      LimitNOFILE = nginxNofileLimit;
-      # pkgs.nginx is built with --with-file-aio and probes io_setup on worker
-      # lifecycle; return EPERM so it falls back cleanly while keeping @aio blocked.
-      SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "~@aio:EPERM" ];
-      InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
-        "-/var/lib/acme"
-        "-/run/secrets"
-        "-/run/secrets.d"
-        "-/run/caddy"
-        "-/var/log/caddy"
-      ];
-    };
+    serviceConfig =
+      systemdHardening.override lib {
+        AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
+        CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
+        # pkgs.nginx is built with --with-file-aio and probes io_setup on worker
+        # lifecycle; return EPERM so it falls back cleanly while keeping @aio blocked.
+        SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "~@aio:EPERM" ];
+        InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
+          "-/run/caddy"
+          "-/var/log/caddy"
+        ];
+      }
+      // {
+        LimitNOFILE = nginxNofileLimit;
+      };
   };
 
   services.caddy = {
@@ -187,13 +183,8 @@ in
   };
 
   systemd.services.caddy = {
-    bindsTo = [ "nftables.service" ];
     requires = [ "acme-${matrixHost}.service" ];
-    after = [
-      "nftables.service"
-      "acme-${matrixHost}.service"
-      "nginx.service"
-    ];
+    after = [ "nginx.service" ];
     serviceConfig = systemdHardening.service // {
       RuntimeDirectory = "caddy";
       LogsDirectoryMode = "0750";
@@ -206,10 +197,7 @@ in
       ];
       # Keep @chown: Caddy's file logger can preserve ownership on rotation.
       SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "@chown" ];
-      # Leave the ACME certificate readable.
       InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
-        "-/run/secrets"
-        "-/run/secrets.d"
         "-/run/nginx"
         "-/var/cache/nginx"
         "-/var/lib/nginx"
@@ -267,7 +255,7 @@ in
 
       server {
         listen 127.0.0.1:9444 proxy_protocol;
-        proxy_pass ${prosodyAddress}:443;
+        proxy_pass ${prosodyAddress}:5281;
       }
 
       server {

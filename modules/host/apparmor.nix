@@ -56,6 +56,7 @@ let
           # if a profile is switched to complain mode or a broader rule is added.
           audit deny /etc/nixos-secrets/{,**} mrwklx,
           audit deny /var/lib/sops-nix/{,**} mrwklx,
+          audit deny /{,run/}secrets{,.d}/{,**} mrwklx,
 
         ${rules}
         }
