@@ -7,7 +7,7 @@ let
   certificates = import ../../modules/certificates.nix { inherit lib; };
   topology = import ../../modules/topology.nix;
   maintenanceSchedule = import ../../modules/maintenance-schedule.nix;
-  systemdHardening = (import ../../modules/systemd-hardening.nix).service;
+  systemdHardening = import ../../modules/systemd-hardening.nix;
   privateAddress = topology.guestAddress "dav";
   nginxAddress = topology.guestAddress "nginx";
   stateDirectory = "/var/lib/rustical";
@@ -50,23 +50,15 @@ in
   systemd.services.rustical = {
     wants = [ "network-online.target" ];
     after = [ "network-online.target" ];
-    serviceConfig = {
-      inherit (systemdHardening)
-        InaccessiblePaths
-        PrivateIPC
-        RestrictSUIDSGID
-        ;
-      DynamicUser = lib.mkForce false;
+    serviceConfig = systemdHardening.override lib {
+      DynamicUser = false;
       User = "rustical";
       Group = "rustical";
-      StateDirectoryMode = "0700";
-      RuntimeDirectory = lib.mkForce "";
-      UMask = lib.mkForce "0077";
-      RestrictAddressFamilies = lib.mkForce [
+      RuntimeDirectory = "";
+      RestrictAddressFamilies = [
         "AF_UNIX"
         "AF_INET"
       ];
-      SystemCallFilter = lib.mkForce (systemdHardening.SystemCallFilter ++ [ "~@resources" ]);
       RestartSec = "5s";
     };
   };

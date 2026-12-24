@@ -62,7 +62,10 @@ in
       "CAP_AUDIT_WRITE"
       "CAP_SYS_NICE"
     ];
+    ProcSubset = "all";
     ProtectProc = "default";
+    # auditd and audit clients share /run/audit; keep the module default mode.
+    RuntimeDirectoryMode = lib.mkForce "0755";
     RestrictAddressFamilies = [
       "AF_UNIX"
       "AF_NETLINK"

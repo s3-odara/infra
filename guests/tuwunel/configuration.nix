@@ -17,8 +17,6 @@ let
   tuwunelLocalAddr = "127.0.0.1:${toString tuwunelLocalPort}";
   botHardening = systemdHardening.service // {
     RestrictAddressFamilies = [ "AF_INET" ];
-    ProcSubset = "pid";
-    SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "~@resources" ];
   };
   tuwunelAdminService = {
     requires = [ "tuwunel.service" ];
@@ -32,8 +30,6 @@ let
         "tuwunel-admin-token:${config.sops.secrets.tuwunel_admin_access_token.path}"
       ];
       RestrictAddressFamilies = [ "AF_INET" ];
-      ProcSubset = "pid";
-      SystemCallFilter = systemdHardening.base.SystemCallFilter ++ [ "~@resources" ];
     };
   };
 in
@@ -244,9 +240,13 @@ in
 
   # The module creates /var/lib/tuwunel before start and runs this as its user.
   systemd.services.tuwunel = {
-    serviceConfig = {
-      CapabilityBoundingSet = "";
-      StateDirectory = [ "tuwunel-backups" ];
+    serviceConfig = systemdHardening.override lib {
+      StateDirectory = lib.mkAfter [ "tuwunel-backups" ];
+      SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [
+        "~@clock @debug @module @mount @reboot @swap @cpu-emulation @obsolete @timer @chown"
+        # tuwunel's core_affinity panics if sched_setaffinity returns EPERM.
+        "sched_setaffinity"
+      ];
       ExecStartPre = pkgs.writeShellScript "tuwunel-registration-token" ''
         set -eu
         if ! test -s ${lib.escapeShellArg registrationToken}; then

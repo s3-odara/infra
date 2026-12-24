@@ -150,9 +150,6 @@ in
           /run/unbound/** rwk,
           /var/lib/unbound/ rw,
           /var/lib/unbound/** rwk,
-          @{PROC}/sys/kernel/random/boot_id r,
-          @{PROC}/sys/net/core/rmem_max r,
-          @{PROC}/sys/net/core/wmem_max r,
           owner @{PROC}/@{pid}/** r,
         '';
       };
@@ -168,7 +165,6 @@ in
           capability dac_override,
           capability setgid,
           capability setuid,
-          capability sys_resource,
           capability sys_time,
 
           ${inetRules [

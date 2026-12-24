@@ -33,10 +33,11 @@ in
   systemd.services.systemd-journal-remote.serviceConfig = systemdHardening // {
     MemoryMax = "256M";
     TasksMax = 64;
-    # Guest journal uploads traverse the IPv4-only incusbr0 bridge.
+    # The base unit already sets PrivateNetwork=yes and receives the TCP
+    # listener over socket activation; reset its RestrictAddressFamilies list.
     RestrictAddressFamilies = [
+      ""
       "AF_UNIX"
-      "AF_INET"
     ];
   };
 
@@ -73,7 +74,9 @@ in
       User = "systemd-journal-remote";
       Group = "systemd-journal-remote";
       ExecStart = lib.getExe journalVacuum;
+      PrivateNetwork = true;
       ReadWritePaths = [ "/var/log/journal/remote" ];
+      RestrictAddressFamilies = "none";
     };
   };
   systemd.timers.guest-journal-vacuum = {

@@ -295,7 +295,6 @@ in
 
       systemd.services = {
         "backup-failure-notify@".serviceConfig = systemdHardening.notification // {
-          Type = "oneshot";
           LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
           ExecStart = "${pkgs.infra.notify-ntfy}/bin/notify-ntfy --topic-file %d/ntfy-topic -- \"${cfg.displayName} backup failed\"";
         };

@@ -9,6 +9,7 @@
 let
   certificates = import ../../modules/certificates.nix { inherit lib; };
   topology = import ../../modules/topology.nix;
+  systemdHardening = import ../../modules/systemd-hardening.nix;
   privateAddress = topology.guestAddress "rtc";
   privateAddressIPv6 = topology.guestAddressIPv6 "rtc";
   inherit (topology.guests.rtc.public_udp_port_ranges) relay media;
@@ -94,23 +95,23 @@ in
   };
 
   systemd.services.livekit = {
-    serviceConfig = {
-      DynamicUser = lib.mkForce false;
+    serviceConfig = systemdHardening.override lib {
+      DynamicUser = false;
       User = "livekit";
       Group = "livekit";
-      CapabilityBoundingSet = "";
-      InaccessiblePaths = [
-        "-/etc/nixos-secrets"
-        "-/var/lib/sops-nix"
+      InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
+        "-/run/secrets"
+        "-/run/secrets.d"
+        "-/var/lib/acme"
+        "-/var/lib/eturnal"
+        "-/run/eturnal"
       ];
-      NoNewPrivileges = true;
-      PrivateIPC = true;
-      PrivateTmp = true;
-      ProtectProc = "invisible";
-      ProtectSystem = "strict";
-      RemoveIPC = true;
-      RestrictSUIDSGID = true;
-      LoadCredential = [
+      RestrictAddressFamilies = [
+        "AF_INET"
+        "AF_INET6"
+        "AF_NETLINK"
+      ];
+      LoadCredential = lib.mkAfter [
         "turn-secret:${config.sops.secrets.turn_external_secret.path}"
       ];
     };

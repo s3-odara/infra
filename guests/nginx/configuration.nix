@@ -9,7 +9,7 @@
 let
   certificates = import ../../modules/certificates.nix { inherit lib; };
   topology = import ../../modules/topology.nix;
-  systemdHardening = (import ../../modules/systemd-hardening.nix).service;
+  systemdHardening = import ../../modules/systemd-hardening.nix;
   matrixHost = "matrix.odarah.org";
   rtcHost = "rtc.matrix.odarah.org";
   nginxHosts = certificates.profileDomains "nginx";
@@ -161,24 +161,17 @@ in
   systemd.services.nginx = {
     bindsTo = [ "nftables.service" ];
     after = [ "nftables.service" ];
-    serviceConfig = {
-      AmbientCapabilities = lib.mkForce [ "CAP_NET_BIND_SERVICE" ];
-      CapabilityBoundingSet = lib.mkForce [ "CAP_NET_BIND_SERVICE" ];
+    serviceConfig = systemdHardening.override lib {
+      AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
+      CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
       LimitNOFILE = nginxNofileLimit;
-      MemoryDenyWriteExecute = lib.mkForce true;
-      # pkgs.nginx is built with --with-file-aio and calls io_setup/io_destroy
-      # on worker lifecycle; allow only those so io_uring_* stays blocked.
-      SystemCallFilter = lib.mkForce (
-        systemdHardening.SystemCallFilter
-        ++ [
-          "io_setup"
-          "io_destroy"
-          "~@resources"
-        ]
-      );
-      InaccessiblePaths = [
+      # pkgs.nginx is built with --with-file-aio and probes io_setup on worker
+      # lifecycle; return EPERM so it falls back cleanly while keeping @aio blocked.
+      SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "~@aio:EPERM" ];
+      InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
         "-/var/lib/acme"
         "-/run/secrets"
+        "-/run/secrets.d"
         "-/run/caddy"
         "-/var/log/caddy"
       ];
@@ -201,17 +194,20 @@ in
       "acme-${matrixHost}.service"
       "nginx.service"
     ];
-    serviceConfig = systemdHardening // {
+    serviceConfig = systemdHardening.service // {
       RuntimeDirectory = "caddy";
-      RuntimeDirectoryMode = "0700";
       LogsDirectoryMode = "0750";
       UMask = "0027";
       CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
-      AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
+      # Reset the base unit's AmbientCapabilities list before narrowing it.
+      AmbientCapabilities = [
+        ""
+        "CAP_NET_BIND_SERVICE"
+      ];
       # Keep @chown: Caddy's file logger can preserve ownership on rotation.
-      SystemCallFilter = systemdHardening.SystemCallFilter ++ [ "@chown" ];
+      SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "@chown" ];
       # Leave the ACME certificate readable.
-      InaccessiblePaths = systemdHardening.InaccessiblePaths ++ [
+      InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
         "-/run/secrets"
         "-/run/secrets.d"
         "-/run/nginx"

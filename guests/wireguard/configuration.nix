@@ -101,13 +101,7 @@ in
         "CAP_NET_ADMIN"
         "CAP_NET_BIND_SERVICE"
       ];
-      DevicePolicy = "closed";
-      RestrictAddressFamilies = [
-        "AF_INET"
-        "AF_INET6"
-        "AF_NETLINK"
-        "AF_UNIX"
-      ];
+      RestrictAddressFamilies = [ "AF_NETLINK" ];
       StateDirectory = "wireguard";
     };
     preStart = lib.mkBefore (

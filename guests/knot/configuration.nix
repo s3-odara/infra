@@ -202,7 +202,13 @@ in
     # keyFiles contain a runtime SOPS template, so the module cannot validate
     # the complete configuration in the Nix build sandbox. Validate it before
     # start.
-    knot.serviceConfig.ExecStartPre = "${pkgs.knot-dns}/bin/knotc --config=/etc/knot/knot.conf conf-check";
+    knot.serviceConfig = systemdHardening.override lib {
+      CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
+      ExecStartPre = "${pkgs.knot-dns}/bin/knotc --config=/etc/knot/knot.conf conf-check";
+      # knotd attempts to pin worker threads with sched_setaffinity and handles
+      # EPERM gracefully without dying to SIGSYS.
+      SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "~sched_setaffinity:EPERM" ];
+    };
 
     knot-dnssec-health-check = {
       wants = [ "knot.service" ];
@@ -213,6 +219,7 @@ in
         User = "knot";
         Group = "knot";
         PrivateNetwork = true;
+        PrivateUsers = true;
         RestrictAddressFamilies = [ "AF_UNIX" ];
         MemoryMax = "256M";
         TasksMax = 64;
@@ -221,7 +228,6 @@ in
     };
 
     knot-dnssec-failure-notify.serviceConfig = systemdHardening.notification // {
-      Type = "oneshot";
       LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
       ExecStart = "${pkgs.infra.notify-ntfy}/bin/notify-ntfy --topic-file %d/ntfy-topic -- \"Knot DNSSEC signing health check failed\"";
     };

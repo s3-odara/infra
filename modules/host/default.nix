@@ -171,6 +171,7 @@ in
 
   services.chrony = {
     enable = true;
+    enableMemoryLocking = false;
     enableRTCTrimming = false;
     servers = [ "time.cloudflare.com" ];
     enableNTS = true;
@@ -194,9 +195,30 @@ in
     '';
   };
 
+  # Client-only NTS mode (port 0, cmdport 0, enableRTCTrimming = false,
+  # enableMemoryLocking = false) needs neither CAP_NET_BIND_SERVICE,
+  # CAP_SYS_RESOURCE, nor RTC/PPS/PTP device access.
   # chronyc creates a reply socket under /run/chrony. Let the capability-free
   # health monitor use it through membership in the chrony group.
-  systemd.services.chronyd.serviceConfig.UMask = lib.mkForce "0007";
+  systemd.services.chronyd.serviceConfig = systemdHardening.override lib {
+    CapabilityBoundingSet = [
+      "CAP_CHOWN"
+      "CAP_DAC_OVERRIDE"
+      "CAP_SETGID"
+      "CAP_SETUID"
+      "CAP_SYS_TIME"
+    ];
+    DeviceAllow = [ ];
+    ProtectClock = false;
+    ReadWritePaths = lib.mkAfter [ "/run/chrony" ];
+    SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [
+      "@clock"
+      "@setuid"
+      "capset"
+      "@chown"
+    ];
+    UMask = "0007";
+  };
   systemd.tmpfiles.rules = [ "d /run/chrony 0770 chrony chrony - -" ];
 
   services.openssh = {

@@ -62,7 +62,9 @@ in
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
     serviceConfig = systemdHardening.service // {
+      # Reset the base unit's RestrictAddressFamilies list before narrowing it.
       RestrictAddressFamilies = [
+        ""
         "AF_UNIX"
         "AF_INET"
       ];

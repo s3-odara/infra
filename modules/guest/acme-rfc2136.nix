@@ -8,6 +8,7 @@
 
 let
   cfg = config.infra.guest.acme;
+  systemdHardening = import ../systemd-hardening.nix;
   topology = import ../topology.nix;
   acmeDnsEnvironment = pkgs.writeText "acme-rfc2136-${cfg.tsigKey}.env" ''
     DNSUPDATE_NAMESERVER=${topology.guestAddress "knot"}:53
@@ -95,11 +96,15 @@ in
 
     systemd.timers."acme-renew-${cfg.domain}".timerConfig.AccuracySec = lib.mkForce "1s";
     systemd.services."acme-order-renew-${cfg.domain}" = {
-      serviceConfig = {
+      serviceConfig = systemdHardening.override lib {
+        RestrictAddressFamilies = systemdHardening.service.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
+        StateDirectoryMode = "0750";
+        UMask = "0022";
+        SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "@chown" ];
         Restart = "on-failure";
         RestartSteps = 4;
         RestartMaxDelaySec = "6h";
-        LoadCredential = [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
+        LoadCredential = lib.mkAfter [ "ntfy-topic:${config.sops.secrets.ntfy_topic.path}" ];
         ExecStopPost = pkgs.writeShellScript "notify-acme-failure-${cfg.serviceLabel}" ''
           if [ "$SERVICE_RESULT" != "success" ]; then
             ${pkgs.infra.notify-ntfy}/bin/notify-ntfy \

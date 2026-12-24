@@ -11,6 +11,7 @@ let
   topology = import ../../modules/topology.nix;
   host = topology.hosts.${hostName};
   maintenanceSchedule = import ../../modules/maintenance-schedule.nix;
+  systemdHardening = import ../../modules/systemd-hardening.nix;
 in
 {
   infra.guest.egressPolicy.users.prosody = {
@@ -281,31 +282,16 @@ in
         --config /run/prosody/prosody.cfg.lua \
         check config
     '';
-    serviceConfig = {
+    serviceConfig = systemdHardening.override lib {
       EnvironmentFile = config.sops.templates."prosody.env".path;
-      RuntimeDirectoryMode = "0700";
-      StateDirectoryMode = "0700";
-      UMask = "0077";
-
       CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
-      LockPersonality = true;
-      NoNewPrivileges = true;
-      ProtectClock = true;
-      ProtectKernelLogs = true;
-      ProtectProc = "invisible";
-      ProtectSystem = "strict";
-      RemoveIPC = true;
-      RestrictAddressFamilies = [
-        "AF_UNIX"
-        "AF_INET"
-        "AF_INET6"
+      InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
+        "-/run/secrets"
+        "-/run/secrets.d"
+      ];
+      RestrictAddressFamilies = systemdHardening.service.RestrictAddressFamilies ++ [
         # Preserve local interface discovery via getifaddrs().
         "AF_NETLINK"
-      ];
-      SystemCallArchitectures = "native";
-      SystemCallFilter = [
-        "@system-service"
-        "~@privileged"
       ];
     };
   };

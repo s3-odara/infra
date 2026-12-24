@@ -12,15 +12,18 @@ let
   service = process // {
     CacheDirectoryMode = "0700";
     CapabilityBoundingSet = "";
+    DevicePolicy = "closed";
     InaccessiblePaths = [
       "-/etc/nixos-secrets"
       "-/var/lib/sops-nix"
     ];
+    LogsDirectoryMode = "0700";
     NoNewPrivileges = true;
     PrivateDevices = true;
     PrivateIPC = true;
     PrivateTmp = true;
-    ProtectControlGroups = "private";
+    ProcSubset = "pid";
+    ProtectControlGroups = "strict";
     ProtectHome = true;
     ProtectKernelLogs = true;
     ProtectKernelModules = true;
@@ -35,7 +38,10 @@ let
     ];
     RestrictNamespaces = true;
     RestrictSUIDSGID = true;
+    RuntimeDirectoryMode = "0700";
     StateDirectoryMode = "0700";
+    # Keep SIGSYS default (overriding upstream EPERM) so kernel SECCOMP audit records fire.
+    SystemCallErrorNumber = "";
     # Re-allow pipe/pipe2 after ~@ipc so shell pipelines and runtimes keep working
     # while POSIX mqueues, memfd_create, and process_madvise stay blocked.
     SystemCallFilter = [
@@ -44,6 +50,8 @@ let
       "~@aio"
       "~@keyring"
       "~@ipc"
+      "~@resources"
+      "~@setuid"
       "pipe"
       "pipe2"
     ];
@@ -53,9 +61,22 @@ let
   base = service // {
     TimeoutStartSec = "1m";
   };
+
+  # Override upstream NixOS module defaults (priority 100) while preserving
+  # explicit module merge helpers (mkForce, mkAfter, mkBefore, mkDefault).
+  override =
+    lib: extra:
+    lib.mapAttrs (
+      _: value: if lib.isAttrs value && value ? _type then value else lib.mkOverride 90 value
+    ) (service // extra);
 in
 {
-  inherit process service base;
+  inherit
+    process
+    service
+    base
+    override
+    ;
 
   backup = base // {
     # Read service-owned state and connect to Knot's control socket without
@@ -68,7 +89,9 @@ in
   };
 
   notification = base // {
+    Type = "oneshot";
     DynamicUser = true;
+    PrivateUsers = true;
     MemoryMax = "64M";
     TasksMax = 32;
     TimeoutStartSec = "90s";

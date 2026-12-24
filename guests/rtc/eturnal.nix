@@ -9,6 +9,7 @@
 let
   certificates = import ../../modules/certificates.nix { inherit lib; };
   topology = import ../../modules/topology.nix;
+  systemdHardening = (import ../../modules/systemd-hardening.nix).service;
   eturnal = pkgs.infra.eturnal;
   settingsFormat = pkgs.formats.yaml { };
   privateAddress = topology.guestAddress "rtc";
@@ -97,7 +98,7 @@ in
       exec ${lib.getExe' eturnal "eturnalctl"} foreground
     '';
 
-    serviceConfig = {
+    serviceConfig = systemdHardening // {
       Type = "notify";
       User = "eturnal";
       Group = "eturnal";
@@ -116,44 +117,21 @@ in
       WatchdogSec = "30s";
       LimitNOFILE = 50000;
       RuntimeDirectory = "eturnal";
-      RuntimeDirectoryMode = "0750";
       StateDirectory = "eturnal";
-      StateDirectoryMode = "0750";
-      UMask = "0077";
 
-      NoNewPrivileges = true;
-      PrivateDevices = true;
-      PrivateTmp = true;
+      InaccessiblePaths = systemdHardening.InaccessiblePaths ++ [
+        "-/run/secrets"
+        "-/run/secrets.d"
+        "-/var/lib/acme"
+      ];
+      # Erlang/BEAM's BEAMASM JIT requires RWX mappings and memfd_create(MFD_EXEC).
+      MemoryDenyWriteExecute = false;
       PrivateUsers = true;
-      ProtectClock = true;
-      ProtectControlGroups = true;
-      ProtectHome = true;
-      ProtectHostname = true;
-      ProtectKernelLogs = true;
-      ProtectKernelModules = true;
-      ProtectKernelTunables = true;
-      ProtectProc = "invisible";
-      ProtectSystem = "strict";
-      ProcSubset = "pid";
-      RemoveIPC = true;
-      RestrictAddressFamilies = [
-        "AF_INET"
-        "AF_INET6"
-        "AF_UNIX"
-        "AF_NETLINK"
+      RestrictAddressFamilies = systemdHardening.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
+      SystemCallFilter = systemdHardening.SystemCallFilter ++ [
+        # BEAMASM JIT allocates dual-mapped code memory via memfd_create("vmem").
+        "memfd_create"
       ];
-      RestrictNamespaces = true;
-      RestrictRealtime = true;
-      RestrictSUIDSGID = true;
-      LockPersonality = true;
-      SystemCallArchitectures = "native";
-      SystemCallFilter = [
-        "@system-service"
-        "~@privileged"
-        "@resources"
-        "chown"
-      ];
-      CapabilityBoundingSet = [ "" ];
     };
   };
 }
