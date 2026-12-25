@@ -60,11 +60,6 @@ let
     UMask = "0077";
   };
 
-  bindPrivilegedPort = {
-    AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
-    CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
-  };
-
   oneshot = service // {
     Type = "oneshot";
     TimeoutStartSec = "1m";
@@ -77,12 +72,7 @@ let
   override = lib: exceptions: lib.mapAttrs (_: lib.mkOverride 90) (service // exceptions);
 in
 {
-  inherit
-    service
-    bindPrivilegedPort
-    oneshot
-    override
-    ;
+  inherit service oneshot override;
 
   backup = oneshot // {
     # Read service-owned state and connect to Knot's control socket without

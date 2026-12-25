@@ -99,6 +99,10 @@ in
     inherit caddyConfig caddyRuntimeConfig;
   };
 
+  # Let nginx (:443) and caddy (:80) bind without CAP_NET_BIND_SERVICE so both
+  # can run under PrivateUsers = true.
+  boot.kernel.sysctl."net.ipv4.ip_unprivileged_port_start" = 80;
+
   infra.guest.acme = {
     enable = true;
     inherit (certificates.profiles.nginx) domain extraDomainNames;
@@ -158,15 +162,13 @@ in
 
   systemd.services.nginx = {
     serviceConfig =
-      systemdHardening.override lib (
-        systemdHardening.bindPrivilegedPort
-        // {
-          InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
-            "-/run/caddy"
-            "-/var/log/caddy"
-          ];
-        }
-      )
+      systemdHardening.override lib {
+        PrivateUsers = true;
+        InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
+          "-/run/caddy"
+          "-/var/log/caddy"
+        ];
+      }
       // {
         LimitNOFILE = nginxNofileLimit;
       };
@@ -183,25 +185,23 @@ in
   systemd.services.caddy = {
     requires = [ "acme-${matrixHost}.service" ];
     after = [ "nginx.service" ];
-    serviceConfig = systemdHardening.service // {
-      RuntimeDirectory = "caddy";
-      LogsDirectoryMode = "0750";
-      UMask = "0027";
-      CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
-      # Reset the base unit's AmbientCapabilities list before narrowing it.
-      AmbientCapabilities = [
-        ""
-        "CAP_NET_BIND_SERVICE"
-      ];
-      # Keep @chown: Caddy's file logger can preserve ownership on rotation.
-      SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "@chown" ];
-      InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
-        "-/run/nginx"
-        "-/var/cache/nginx"
-        "-/var/lib/nginx"
-        "-/var/log/nginx"
-      ];
-    };
+    serviceConfig =
+      systemdHardening.override lib {
+        LogsDirectoryMode = "0750";
+        UMask = "0027";
+        PrivateUsers = true;
+        # Keep @chown: Caddy's file logger can preserve ownership on rotation.
+        SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "@chown" ];
+        InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
+          "-/run/nginx"
+          "-/var/cache/nginx"
+          "-/var/lib/nginx"
+          "-/var/log/nginx"
+        ];
+      }
+      // {
+        RuntimeDirectory = "caddy";
+      };
   };
 
   services.nginx = {
