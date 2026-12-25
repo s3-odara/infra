@@ -9,10 +9,17 @@ let
   webClientHtml = pkgs.infra.web-client-html;
   meetWebUncompressed = pkgs.infra.meet-web;
 
+  cinnyDragStyle = "* { pointer-events: none !important; }";
+  cinnyDragStyleHash = builtins.convertHash {
+    hash = builtins.hashString "sha256" cinnyDragStyle;
+    hashAlgo = "sha256";
+    toHashFormat = "sri";
+  };
+
   # Fixed styles injected by react-colorful and the patched drag-and-drop fix.
   # PDF.js only injects a font stylesheet when document.fonts is unavailable;
   # browsers supporting the CSP Level 3 directives below use its FontFace path.
-  cinnyStyleHashes = "'sha256-I2px+fnpbN4E5+Djrj7aoTIyq9yyREkuVl19f4Sye9A=' 'sha256-gE6f9B7Di/6xvPsuFkoYXxNapPKVLAmRBvP73rpQ9+Y='";
+  cinnyStyleHashes = "'sha256-I2px+fnpbN4E5+Djrj7aoTIyq9yyREkuVl19f4Sye9A=' '${cinnyDragStyleHash}'";
   clientCsp =
     {
       homeserver ? matrixHost,
@@ -155,27 +162,53 @@ let
     ${precompressStaticAssets} "$out"
   '';
 
-  cinny = pkgs.runCommand "cinny-${pkgs.cinny-unwrapped.version}-odarah" { } ''
-    cp -R ${pkgs.cinny-unwrapped} "$out"
-    chmod -R u+w "$out"
-    ${pkgs.findutils}/bin/find "$out" -type f \( -name '*.gz' -o -name '*.br' \) -delete
-    # Keep the separate gate for Cinny's runtime-injected drag style.
-    printf '%s  %s\n' 8c81cb050c139d64eacf072477a32eefc84295c951219a10a6c9a74552bc090d "$out/assets/index-DNG3WoBL.js" | ${pkgs.coreutils}/bin/sha256sum -c -
-    substituteInPlace "$out/assets/index-DNG3WoBL.js" \
-      --replace-fail \
-        'document.head.appendChild(t),(e=t.sheet)===null||e===void 0||e.insertRule("* { pointer-events: none !important; }")' \
-        't.textContent="* { pointer-events: none !important; }",document.head.appendChild(t)'
-    cat > "$out/config.json" <<'JSON'
-    {
-      "defaultHomeserver": 0,
-      "homeserverList": ["${matrixHost}"],
-      "allowCustomHomeservers": false,
-      "featuredCommunities": { "openAsDefault": false, "spaces": [], "rooms": [], "servers": [] },
-      "hashRouter": { "enabled": false, "basename": "/" }
-    }
-    JSON
-    ${precompressStaticAssets} "$out"
-  '';
+  cinny =
+    pkgs.runCommand "cinny-${pkgs.cinny-unwrapped.version}-odarah" { DRAG_STYLE_CSS = cinnyDragStyle; }
+      ''
+        cp -R ${pkgs.cinny-unwrapped} "$out"
+        chmod -R u+w "$out"
+        ${pkgs.findutils}/bin/find "$out" -type f \( -name '*.gz' -o -name '*.br' \) -delete
+        # Locate and patch Cinny's runtime-injected drag style in a single pass,
+        # capturing minified identifiers so Vite chunk or variable renames do not
+        # break builds while still enforcing an exact single-site match for CSP.
+        shopt -s nullglob
+        ${pkgs.perl}/bin/perl -e '
+          use strict;
+          use warnings;
+
+          die "no Cinny JS assets found\n" unless @ARGV;
+          my $raw_css = $ENV{DRAG_STYLE_CSS};
+          my $css = quotemeta $raw_css;
+          my $ident = qr/[A-Za-z_\$][\w\$]*/;
+          my $re = qr/document\.head\.appendChild\(($ident)\),\(($ident)=\1\.sheet\)===null\|\|\2===void 0\|\|\2\.insertRule\("$css"\)/;
+          my $count = 0;
+
+          for my $file (@ARGV) {
+            open my $in, "<:raw", $file or die "$file: $!\n";
+            local $/;
+            my $src = <$in>;
+            close $in;
+            my $n = ($src =~ s/$re/$1.textContent="$raw_css",document.head.appendChild($1)/g);
+            if ($n) {
+              $count += $n;
+              open my $out_fh, ">:raw", $file or die "$file: $!\n";
+              print {$out_fh} $src;
+              close $out_fh or die "$file: $!\n";
+            }
+          }
+          die "expected exactly 1 Cinny drag style match, found $count\n" unless $count == 1;
+        ' "$out"/assets/*.js
+        cat > "$out/config.json" <<'JSON'
+        {
+          "defaultHomeserver": 0,
+          "homeserverList": ["${matrixHost}"],
+          "allowCustomHomeservers": false,
+          "featuredCommunities": { "openAsDefault": false, "spaces": [], "rooms": [], "servers": [] },
+          "hashRouter": { "enabled": false, "basename": "/" }
+        }
+        JSON
+        ${precompressStaticAssets} "$out"
+      '';
 
   elementConfig = {
     default_server_config."m.homeserver" = {
