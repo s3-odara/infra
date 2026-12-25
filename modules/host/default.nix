@@ -156,6 +156,9 @@ in
   # Incus guests do not need lxcfs; keep the userspace daemon and its FUSE
   # kernel dependency (CONFIG_FUSE_FS=n) out of the host.
   virtualisation.lxc.lxcfs.enable = lib.mkForce false;
+  # NixOS's incus module unconditionally requires lxcfs.service; leave `after`
+  # untouched since ordering against a missing unit is harmless.
+  systemd.services.incus.requires = lib.mkForce [ "incus.socket" ];
 
   services.chrony = {
     enable = true;
