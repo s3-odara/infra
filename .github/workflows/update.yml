@@ -31,8 +31,6 @@ jobs:
             task: update-go
           - name: providers
             task: update-providers
-          - name: web-clients
-            task: update-web-clients
     env:
       UPDATE_NAME: ${{ matrix.name }}
       UPDATE_TASK: ${{ matrix.task }}

@@ -18,13 +18,6 @@
 - **対応**: Community Module の `csi_battery_saver`・`csi_muc_priorities`・`track_muc_joins` を導入する。
 - **撤去条件**: Prosody 14 で `csi_simple` へ切り替えられたとき。
 
-### Tuwunel 2.1.1 を上流 flake からビルドする
-
-- **箇所**: `flake.nix`, `flake.lock`
-- **理由**: 固定中の nixpkgs の `matrix-tuwunel` は 2.1.0 で、MSC4174 に未対応。
-- **対応**: v2.1.1 のタグ・コミットと上流の依存を固定し、`tuwunel` ゲストだけで上流のパッケージを使う。上流キャッシュや信頼鍵は追加せず、既存 CI でビルドする。Fenix は同梱の manifest を読むため、評価用 Rust manifest の個別配布は追加しない。
-- **撤去条件**: nixpkgs が 2.1.1 以降を提供し、OIDC・LiveKit・Web Push を確認できたとき。
-
 ### Tuwunel の remote media を 7 日で削除する
 
 - **箇所**: `guests/tuwunel/configuration.nix`
@@ -155,15 +148,8 @@
 
 - **箇所**: `guests/nginx/web-clients.nix`, `guests/nginx/Caddyfile`
 - **理由**: Cinny は drag 中に `CSSStyleSheet.insertRule()` でスタイルを注入し、埋め込み Element Call は動的 style element / attribute を生成するため、厳格な CSP と両立しない。
-- **対応**: Cinny は対象 bundle の SHA-256 検証後に `style.textContent` へ書き換え、`/public/element-call/` のみ inline style を許可する別 CSP を適用する。
+- **対応**: Cinny はアセット内の該当箇所を動的に 1 箇所特定して `style.textContent` へ書き換え、CSP ハッシュは同じ文字列から導出する。`/public/element-call/` のみ inline style を許可する別 CSP を適用する。
 - **撤去条件**: Cinny / Element Call がそれぞれ厳格な CSP 下で動作するようになったとき。
-
-### Element Call 0.28.x 向けに `livekit` transport を明示する
-
-- **箇所**: `guests/tuwunel/configuration.nix`
-- **理由**: Element Call 0.28.x は Tuwunel が自動広告する `m.livekit` ではなく `livekit` type を期待する。
-- **対応**: `well_known.rtc_transports` に `{ type = "livekit"; url = livekitUrl; }` を追加する。
-- **撤去条件**: 利用中の Element Call がすべて 0.29 以降になり、`m.livekit` のみで通話確認できたとき。
 
 ### meet-web の iOS チャット送信でフォーカスと IME 入力を保つ
 

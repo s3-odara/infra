@@ -20,7 +20,7 @@ let
 
     inherit (cfg) configfile;
     features = kernelBase.features;
-    stdenv = pkgs.llvmPackages_22.stdenv;
+    stdenv = pkgs.llvmPackages.stdenv;
   };
 
   # linuxManualConfig infers only y/m values from configfile. Declare the

@@ -221,14 +221,6 @@ in
       turn_ttl = 86400;
       turn_secret_file = "/run/credentials/tuwunel.service/turn-secret";
       well_known.client = "https://matrix.odarah.org";
-      well_known.rtc_transports = [
-        # Needed for Element Call 0.28.1/0.28.2; 0.29+ uses the m.livekit transport
-        # that Tuwunel advertises automatically from [global.livekit].
-        {
-          type = "livekit";
-          url = livekitUrl;
-        }
-      ];
       livekit = {
         url = livekitUrl;
         api_key = livekitApiKey;

@@ -1,6 +1,5 @@
 {
   pkgs,
-  sable-unwrapped,
   matrixHost,
   rtcHost,
 }:
@@ -138,115 +137,130 @@ let
       done
   '';
 
-  sable = pkgs.runCommand "sable-${sable-unwrapped.version}-odarah" { } ''
-    cp -R ${sable-unwrapped} "$out"
-    chmod -R u+w "$out"
-    for file in index.html 404.html service-worker.js manifest.webmanifest; do
-      test -s "$out/$file"
-    done
-    test -d "$out/_app/immutable"
-    ${pkgs.findutils}/bin/find "$out" -type f \( -name '*.gz' -o -name '*.br' \) -delete
-    cat > "$out/config.json" <<'JSON'
+  mkWebClient =
     {
-      "branding": { "appName": "Sable" },
-      "defaultHomeserver": 0,
-      "homeserverList": ["${matrixHost}"],
-      "allowCustomHomeservers": false,
-      "disableAccountSwitcher": false,
-      "hideUsernamePasswordFields": false,
-      "featuredCommunities": { "servers": [] }
-    }
-    JSON
-    # Deployment headers are owned by this IaC, not the upstream files.
-    rm "$out/csp.caddy" "$out/_headers"
-    ${precompressStaticAssets} "$out"
-  '';
+      name,
+      src,
+      config ? null,
+      postPatch ? "",
+    }:
+    pkgs.runCommand name { } ''
+      mkdir -p "$out"
+      cp -R ${src}/. "$out/"
+      chmod -R u+w "$out"
+      ${pkgs.findutils}/bin/find "$out" -type f \( -name '*.gz' -o -name '*.br' \) -delete
+      ${postPatch}
+      ${pkgs.lib.optionalString (config != null) ''
+        cp ${pkgs.writeText "${name}-config.json" (builtins.toJSON config)} "$out/config.json"
+      ''}
+      ${precompressStaticAssets} "$out"
+    '';
 
-  cinny =
-    pkgs.runCommand "cinny-${pkgs.cinny-unwrapped.version}-odarah" { DRAG_STYLE_CSS = cinnyDragStyle; }
-      ''
-        cp -R ${pkgs.cinny-unwrapped} "$out"
-        chmod -R u+w "$out"
-        ${pkgs.findutils}/bin/find "$out" -type f \( -name '*.gz' -o -name '*.br' \) -delete
-        # Locate and patch Cinny's runtime-injected drag style in a single pass,
-        # capturing minified identifiers so Vite chunk or variable renames do not
-        # break builds while still enforcing an exact single-site match for CSP.
-        shopt -s nullglob
-        ${pkgs.perl}/bin/perl -e '
-          use strict;
-          use warnings;
-
-          die "no Cinny JS assets found\n" unless @ARGV;
-          my $raw_css = $ENV{DRAG_STYLE_CSS};
-          my $css = quotemeta $raw_css;
-          my $ident = qr/[A-Za-z_\$][\w\$]*/;
-          my $re = qr/document\.head\.appendChild\(($ident)\),\(($ident)=\1\.sheet\)===null\|\|\2===void 0\|\|\2\.insertRule\("$css"\)/;
-          my $count = 0;
-
-          for my $file (@ARGV) {
-            open my $in, "<:raw", $file or die "$file: $!\n";
-            local $/;
-            my $src = <$in>;
-            close $in;
-            my $n = ($src =~ s/$re/$1.textContent="$raw_css",document.head.appendChild($1)/g);
-            if ($n) {
-              $count += $n;
-              open my $out_fh, ">:raw", $file or die "$file: $!\n";
-              print {$out_fh} $src;
-              close $out_fh or die "$file: $!\n";
-            }
-          }
-          die "expected exactly 1 Cinny drag style match, found $count\n" unless $count == 1;
-        ' "$out"/assets/*.js
-        cat > "$out/config.json" <<'JSON'
-        {
-          "defaultHomeserver": 0,
-          "homeserverList": ["${matrixHost}"],
-          "allowCustomHomeservers": false,
-          "featuredCommunities": { "openAsDefault": false, "spaces": [], "rooms": [], "servers": [] },
-          "hashRouter": { "enabled": false, "basename": "/" }
-        }
-        JSON
-        ${precompressStaticAssets} "$out"
-      '';
-
-  elementConfig = {
-    default_server_config."m.homeserver" = {
-      base_url = "https://${matrixHost}";
-      server_name = matrixHost;
+  sable = mkWebClient {
+    name = "sable-${pkgs.sable-next-unwrapped.version}-odarah";
+    src = pkgs.sable-next-unwrapped;
+    config = {
+      branding.appName = "Sable";
+      defaultHomeserver = 0;
+      homeserverList = [ matrixHost ];
+      allowCustomHomeservers = false;
+      disableAccountSwitcher = false;
+      hideUsernamePasswordFields = false;
+      featuredCommunities.servers = [ ];
     };
-    disable_custom_urls = true;
-    disable_guests = true;
-    disable_3pid_login = true;
-    integrations_ui_url = null;
-    integrations_rest_url = null;
-    integrations_widgets_urls = null;
-    room_directory.servers = [ ];
-    map_style_url = null;
-    element_call = {
-      disable = false;
-      use_exclusively = true;
-    };
+    postPatch = ''
+      # Verify static assets assumed by Caddyfile routing and caching rules.
+      for file in index.html 404.html service-worker.js manifest.webmanifest; do
+        test -s "$out/$file"
+      done
+      test -d "$out/_app/immutable"
+      # Deployment headers are owned by this IaC, not the upstream files.
+      rm -f "$out/csp.caddy" "$out/_headers"
+    '';
   };
-  elementConfigFile = pkgs.writeText "element-config.json" (builtins.toJSON elementConfig);
-  meet = pkgs.runCommand "meet-odarah" { } ''
-    mkdir -p "$out"
-    cp -R ${meetWebUncompressed}/. "$out/"
-    chmod -R u+w "$out"
-    ${precompressStaticAssets} "$out"
-  '';
-  element =
-    pkgs.runCommand "element-web-${pkgs.element-web-unwrapped.version}-odarah"
-      { nativeBuildInputs = [ webClientHtml ]; }
-      ''
-        mkdir -p "$out"
-        cp -R ${pkgs.element-web-unwrapped}/. "$out/"
-        chmod -R u+w "$out"
-        web-client-html remove-meta-csp "$out/index.html"
-        ${pkgs.findutils}/bin/find "$out" -type f \( -name '*.gz' -o -name '*.br' \) -delete
-        cp ${elementConfigFile} "$out/config.json"
-        ${precompressStaticAssets} "$out"
-      '';
+
+  cinny = mkWebClient {
+    name = "cinny-${pkgs.cinny-unwrapped.version}-odarah";
+    src = pkgs.cinny-unwrapped;
+    config = {
+      defaultHomeserver = 0;
+      homeserverList = [ matrixHost ];
+      allowCustomHomeservers = false;
+      featuredCommunities = {
+        openAsDefault = false;
+        spaces = [ ];
+        rooms = [ ];
+        servers = [ ];
+      };
+      hashRouter = {
+        enabled = false;
+        basename = "/";
+      };
+    };
+    postPatch = ''
+      # Locate and patch Cinny's runtime-injected drag style in a single pass,
+      # capturing minified identifiers so Vite chunk or variable renames do not
+      # break builds while still enforcing an exact single-site match for CSP.
+      shopt -s nullglob
+      DRAG_STYLE_CSS=${pkgs.lib.escapeShellArg cinnyDragStyle} ${pkgs.perl}/bin/perl -e '
+        use strict;
+        use warnings;
+
+        die "no Cinny JS assets found\n" unless @ARGV;
+        my $raw_css = $ENV{DRAG_STYLE_CSS};
+        my $css = quotemeta $raw_css;
+        my $ident = qr/[A-Za-z_\$][\w\$]*/;
+        my $re = qr/document\.head\.appendChild\(($ident)\),\(($ident)=\1\.sheet\)===null\|\|\2===void 0\|\|\2\.insertRule\("$css"\)/;
+        my $count = 0;
+
+        for my $file (@ARGV) {
+          open my $in, "<:raw", $file or die "$file: $!\n";
+          local $/;
+          my $src = <$in>;
+          close $in;
+          my $n = ($src =~ s/$re/$1.textContent="$raw_css",document.head.appendChild($1)/g);
+          if ($n) {
+            $count += $n;
+            open my $out_fh, ">:raw", $file or die "$file: $!\n";
+            print {$out_fh} $src;
+            close $out_fh or die "$file: $!\n";
+          }
+        }
+        die "expected exactly 1 Cinny drag style match, found $count\n" unless $count == 1;
+      ' "$out"/assets/*.js
+    '';
+  };
+
+  meet = mkWebClient {
+    name = "meet-odarah";
+    src = meetWebUncompressed;
+  };
+
+  element = mkWebClient {
+    name = "element-web-${pkgs.element-web-unwrapped.version}-odarah";
+    src = pkgs.element-web-unwrapped;
+    config = {
+      default_server_config."m.homeserver" = {
+        base_url = "https://${matrixHost}";
+        server_name = matrixHost;
+      };
+      disable_custom_urls = true;
+      disable_guests = true;
+      disable_3pid_login = true;
+      integrations_ui_url = null;
+      integrations_rest_url = null;
+      integrations_widgets_urls = null;
+      room_directory.servers = [ ];
+      map_style_url = null;
+      element_call = {
+        disable = false;
+        use_exclusively = true;
+      };
+    };
+    postPatch = ''
+      ${webClientHtml}/bin/web-client-html remove-meta-csp "$out/index.html"
+    '';
+  };
 
   cspPolicies = pkgs.runCommand "web-client-csp" { nativeBuildInputs = [ webClientHtml ]; } ''
     mkdir -p "$out"
