@@ -32,6 +32,8 @@ in
   security.auditd = {
     enable = true;
     settings = {
+      # Avoid CAP_SYS_NICE and setpriority in auditd; systemd applies Nice = -4.
+      priority_boost = 0;
       log_format = "ENRICHED";
       # 20 MiB * 60 = 1200 MiB (~16 days uncompressed; ~150-200 MiB on Btrfs zstd).
       max_log_file = 20;
@@ -52,16 +54,15 @@ in
   systemd.sockets."systemd-journald-audit".enable = false;
 
   # auditd must stay in the initial network namespace to register with
-  # NETLINK_AUDIT, keep CAP_SYS_NICE for its default priority_boost, chown
-  # /var/log/audit/audit.log for log_group, and read peer /proc/<pid> entries
-  # for log_format = "ENRICHED".
+  # NETLINK_AUDIT, chown /var/log/audit/audit.log for log_group, and read peer
+  # /proc/<pid> entries for log_format = "ENRICHED".
   systemd.services.auditd.serviceConfig = systemdHardening // {
     CapabilityBoundingSet = [
       "CAP_AUDIT_CONTROL"
       "CAP_AUDIT_READ"
       "CAP_AUDIT_WRITE"
-      "CAP_SYS_NICE"
     ];
+    Nice = -4;
     ProcSubset = "all";
     ProtectProc = "default";
     # auditd and audit clients share /run/audit; keep the module default mode.

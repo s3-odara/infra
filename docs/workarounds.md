@@ -62,6 +62,13 @@
 - **対応**: `system.build.installBootLoader` で `/sbin/init` symlink を更新する。
 - **撤去条件**: NixOS が Incus ゲストの init symlink を標準で更新するようになったとき。
 
+### `incus.service` の `Requires=lxcfs.service` を上書きで外す
+
+- **箇所**: `modules/host/default.nix`
+- **理由**: NixOS の `virtualisation.incus` モジュールが `virtualisation.lxc.lxcfs.enable = false` でも無条件に `incus.service` へ `requires = [ "lxcfs.service" ... ]` を付与するため、socket activation が `Unit lxcfs.service not found.` で失敗する。
+- **対応**: `systemd.services.incus.requires = lib.mkForce [ "incus.socket" ];` で `lxcfs.service` 依存を取り除く（`After=lxcfs.service` は存在しない unit でも無害なため上流のまま残す）。
+- **撤去条件**: 上流 NixOS の `incus.nix` が `virtualisation.lxc.lxcfs.enable` に連動して `lxcfs.service` 依存を切り替えるようになったとき。
+
 ### ベースイメージの Nix channel state を `tmpfiles` で削除する
 
 - **箇所**: `modules/common.nix`
