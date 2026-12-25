@@ -13,6 +13,13 @@ let
   pushAddress = topology.guestAddress "push";
   nginxAddress = topology.guestAddress "nginx";
   dbDsn = "redis://127.0.0.1:6379/";
+  # Temporary workaround until nixpkgs disables pythonMetadataCheckPhase for autopush-rs's fernet_key.
+  autopushPackage = pkgs.autopush-rs.override {
+    python3Packages = pkgs.python3Packages // {
+      buildPythonApplication =
+        args: pkgs.python3Packages.buildPythonApplication (args // { dontCheckPythonMetadata = true; });
+    };
+  };
   gatewayPackage = pkgs.common-proxies;
   gatewayConfig = (pkgs.formats.toml { }).generate "matrix-push-gateway.toml" {
     ListenAddr = "${pushAddress}:8083";
@@ -35,14 +42,14 @@ let
       Restart = "on-failure";
       RestartSec = "5s";
       EnvironmentFile = config.sops.templates."${name}.env".path;
-      ExecStart = "${pkgs.autopush-rs}/bin/${name}";
+      ExecStart = "${autopushPackage}/bin/${name}";
       RestrictAddressFamilies = [ "AF_INET" ];
     };
   };
 in
 {
   system.build = {
-    autopush = pkgs.autopush-rs;
+    autopush = autopushPackage;
     matrixPushGateway = gatewayPackage;
   };
 

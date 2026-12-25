@@ -59,7 +59,7 @@ let
 
   caddyPackage = pkgs.caddy.withPlugins {
     plugins = [ "github.com/mholt/caddy-ratelimit@v0.1.0" ];
-    hash = "sha256-Vup9N2cWtd3pznLRdFpzOnwHZ8QvbyKRfYl7t2b8EnM=";
+    hash = "sha256-iRA9+vr0YCK8UDG6PnzOHRj+J1p+B1C8EuSRoh0ILPc=";
   };
 
   caddyConfig = pkgs.runCommand "nginx-Caddyfile" { } ''
