@@ -60,10 +60,11 @@ if [[ -n $title ]]; then
   headers+=(--header "Title: $title")
 fi
 
-# Keep the secret URL out of execve audit logs and avoid curl interpreting a
-# leading '@' in the message body as a file path.
+# Keep the secret URL out of execve audit logs, avoid curl interpreting a
+# leading '@' in the message body as a file path, and avoid ntfy.sh's
+# per-/64 IPv6 rate limit on shared VPS subnets.
 printf '%s' "$message" |
-  curl --silent --show-error --fail --output /dev/null \
+  curl --ipv4 --silent --show-error --fail --output /dev/null \
     --config <(printf 'url = "https://ntfy.sh/%s"\n' "$topic") \
     --connect-timeout 10 --max-time 15 \
     --retry 3 --retry-delay 5 --retry-max-time 60 --retry-all-errors \
