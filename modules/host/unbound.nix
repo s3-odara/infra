@@ -77,9 +77,10 @@ in
 
   # Binding the DNS service port requires CAP_NET_BIND_SERVICE. The NixOS
   # module also grants CAP_NET_RAW for transparent DNS, which is not used here.
-  systemd.services.unbound.serviceConfig = systemdHardening.override lib {
-    AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
-    CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
-    RestrictAddressFamilies = systemdHardening.service.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
-  };
+  systemd.services.unbound.serviceConfig = systemdHardening.override lib (
+    systemdHardening.bindPrivilegedPort
+    // {
+      RestrictAddressFamilies = systemdHardening.service.RestrictAddressFamilies ++ [ "AF_NETLINK" ];
+    }
+  );
 }

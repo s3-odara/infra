@@ -158,17 +158,15 @@ in
 
   systemd.services.nginx = {
     serviceConfig =
-      systemdHardening.override lib {
-        AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
-        CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
-        # pkgs.nginx is built with --with-file-aio and probes io_setup on worker
-        # lifecycle; return EPERM so it falls back cleanly while keeping @aio blocked.
-        SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "~@aio:EPERM" ];
-        InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
-          "-/run/caddy"
-          "-/var/log/caddy"
-        ];
-      }
+      systemdHardening.override lib (
+        systemdHardening.bindPrivilegedPort
+        // {
+          InaccessiblePaths = systemdHardening.service.InaccessiblePaths ++ [
+            "-/run/caddy"
+            "-/var/log/caddy"
+          ];
+        }
+      )
       // {
         LimitNOFILE = nginxNofileLimit;
       };
