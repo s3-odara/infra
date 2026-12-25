@@ -31,6 +31,10 @@ let
   turnAcmeUpdateOwners = certificates.acmeUpdateOwners "rtc";
 in
 {
+  # Let knot bind port 53 without CAP_NET_BIND_SERVICE so it can run under
+  # PrivateUsers = true.
+  boot.kernel.sysctl."net.ipv4.ip_unprivileged_port_start" = 53;
+
   infra.guest.egressPolicy.users.knot = {
     services = [ "knot" ];
     mode = "reply-only";
@@ -205,7 +209,7 @@ in
     # start.
     knot.serviceConfig =
       systemdHardening.override lib {
-        CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
+        PrivateUsers = true;
         # knotd attempts to pin worker threads with sched_setaffinity and handles
         # EPERM gracefully without dying to SIGSYS.
         SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [ "~sched_setaffinity:EPERM" ];

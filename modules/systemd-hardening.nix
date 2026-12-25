@@ -43,11 +43,12 @@ let
     # Keep SIGSYS default (overriding upstream EPERM) so kernel SECCOMP audit records fire.
     SystemCallErrorNumber = "";
     # Re-allow pipe/pipe2 after ~@ipc so shell pipelines and runtimes keep working
-    # while POSIX mqueues, memfd_create, and process_madvise stay blocked.
+    # while POSIX mqueues, memfd_create, and process_madvise stay blocked. Return
+    # EPERM for ~@aio so runtimes probing io_uring/aio fall back instead of SIGSYS.
     SystemCallFilter = [
       "@system-service"
       "~@privileged"
-      "~@aio"
+      "~@aio:EPERM"
       "~@keyring"
       "~@ipc"
       "~@memlock"
@@ -57,6 +58,11 @@ let
       "pipe2"
     ];
     UMask = "0077";
+  };
+
+  bindPrivilegedPort = {
+    AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
+    CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
   };
 
   oneshot = service // {
@@ -71,7 +77,12 @@ let
   override = lib: exceptions: lib.mapAttrs (_: lib.mkOverride 90) (service // exceptions);
 in
 {
-  inherit service oneshot override;
+  inherit
+    service
+    bindPrivilegedPort
+    oneshot
+    override
+    ;
 
   backup = oneshot // {
     # Read service-owned state and connect to Knot's control socket without

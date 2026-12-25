@@ -120,6 +120,9 @@ in
       SystemCallFilter = systemdHardening.SystemCallFilter ++ [
         # BEAMASM JIT allocates dual-mapped code memory via memfd_create("vmem").
         "memfd_create"
+        # Erlang's auth:init_no_setcookie calls chown(".erlang.cookie", -1, -1)
+        # and aborts the VM if it returns EPERM.
+        "@chown"
       ];
     };
   };

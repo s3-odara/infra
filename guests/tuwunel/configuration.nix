@@ -243,7 +243,6 @@ in
     serviceConfig =
       systemdHardening.override lib {
         SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [
-          "~@clock @debug @module @mount @reboot @swap @cpu-emulation @obsolete @timer @chown"
           # tuwunel's core_affinity panics if sched_setaffinity returns EPERM.
           "sched_setaffinity"
         ];
