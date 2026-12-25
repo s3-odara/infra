@@ -4,6 +4,13 @@
 
 ## サービス・パッケージ
 
+### `autopush-rs` の `fernet_key` で `pythonMetadataCheckPhase` を無効化する
+
+- **箇所**: `guests/push/configuration.nix`
+- **理由**: nixpkgs の `autopush-rs` が内部で `format = "other"` の単一スクリプト（`fernet_key`）を `buildPythonApplication` でビルドしており、`.dist-info/METADATA` を生成しないため `pythonMetadataCheckPhase` で失敗する。
+- **対応**: `pkgs.autopush-rs.override` で `buildPythonApplication` に `dontCheckPythonMetadata = true;` を渡す。
+- **撤去条件**: 上流 nixpkgs の `autopush-rs` で `fernet_key` の `pythonMetadataCheckPhase` 失敗が修正され、`nixos-unstable` に反映されたとき。
+
 ### Prosody 14 まで `csi_battery_saver` を使う
 
 - **箇所**: `guests/prosody/configuration.nix`
