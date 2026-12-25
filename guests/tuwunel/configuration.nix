@@ -243,6 +243,8 @@ in
     serviceConfig =
       systemdHardening.override lib {
         SystemCallFilter = systemdHardening.service.SystemCallFilter ++ [
+          # RocksDB background threads probe ioprio_set/setpriority and fall back on EPERM.
+          "~@resources:EPERM"
           # tuwunel's core_affinity panics if sched_setaffinity returns EPERM.
           "sched_setaffinity"
         ];
