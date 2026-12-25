@@ -54,7 +54,6 @@ let
 
   webClients = import ./web-clients.nix {
     inherit pkgs matrixHost rtcHost;
-    sable-unwrapped = pkgs.infra.sable-unwrapped;
   };
 
   caddyPackage = pkgs.caddy.withPlugins {
@@ -93,9 +92,8 @@ let
       '';
 in
 {
-  # Keep these build targets available for the update script and local inspection.
+  # Keep these build targets available for local inspection.
   system.build = {
-    inherit (webClients) sable;
     inherit caddyConfig caddyRuntimeConfig;
   };
 

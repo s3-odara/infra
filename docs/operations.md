@@ -115,10 +115,6 @@ incus exec tuwunel -- systemctl start matrix-bot.service
 
 `bot event=crypto_store_initialized` が出れば初期化完了。新しく制御 DM ルームを作ってボットを参加させるときは、同じ要領で `--join-control-room '<room_id>'` を 1 回だけ実行する。
 
-## 更新スクリプトの注意点
-
-- Sable / Cinny（`just update-web-clients`）: Sable は上流の安定版リリースのみを追う（`flake.nix` の `sable-next`）。Cinny を更新するときは `guests/nginx/web-clients.nix` の drag-style パッチ対象 bundle パスと SHA-256 を確認する。
-
 ## ログ収集（`just collect-logs`）
 
 管理端末からホストと操作可能な全コンテナのログ・稼働情報を、期間やサービスで絞らずまとめて取得する（特権が必要な項目だけ doas を求める）。具体的な収集項目は `scripts/collect-logs-remote.sh` を参照。

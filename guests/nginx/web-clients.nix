@@ -1,6 +1,5 @@
 {
   pkgs,
-  sable-unwrapped,
   matrixHost,
   rtcHost,
 }:
@@ -138,8 +137,8 @@ let
       done
   '';
 
-  sable = pkgs.runCommand "sable-${sable-unwrapped.version}-odarah" { } ''
-    cp -R ${sable-unwrapped} "$out"
+  sable = pkgs.runCommand "sable-${pkgs.sable-next-unwrapped.version}-odarah" { } ''
+    cp -R ${pkgs.sable-next-unwrapped} "$out"
     chmod -R u+w "$out"
     for file in index.html 404.html service-worker.js manifest.webmanifest; do
       test -s "$out/$file"

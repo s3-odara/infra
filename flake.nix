@@ -4,14 +4,6 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable-small";
 
-    # Use upstream packaging and its own nixpkgs, not the system package set.
-    # Stable-release policy and approved exceptions: docs/operations.md.
-    sable-next.url = "git+https://git.sable.moe/SableClient/sable-next?ref=refs/tags/v26.12.3&rev=f707103f1fa9357d946a8e1463277c4b37948dab&shallow=1";
-
-    # Temporary until nixpkgs packages 2.1.1. Keep upstream's dependency pins.
-    # Build in our CI without adding upstream binary caches or trusted keys.
-    tuwunel.url = "git+https://github.com/matrix-construct/tuwunel?ref=refs/tags/v2.1.1&rev=a5cef0cbd84a516c4cc4275891abbadfd352ee6b&shallow=1";
-
     disko = {
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -33,14 +25,11 @@
       nixpkgs,
       disko,
       nixos-images,
-      sable-next,
       sops-nix,
-      tuwunel,
       ...
     }:
     let
-      sableUnwrapped = sable-next.packages.x86_64-linux.sable-unwrapped;
-      infraOverlay = import ./modules/overlay.nix { sable-unwrapped = sableUnwrapped; };
+      infraOverlay = import ./modules/overlay.nix;
       pkgs = nixpkgs.legacyPackages.x86_64-linux.extend infraOverlay;
 
       kexecInstaller =
@@ -94,13 +83,7 @@
             { nixpkgs.overlays = [ infraOverlay ]; }
             ./modules/guest
             ./guests/${guest}/configuration.nix
-          ]
-          ++ nixpkgs.lib.optional (guest == "tuwunel") (
-            { pkgs, ... }:
-            {
-              services.matrix-tuwunel.package = tuwunel.packages.${pkgs.stdenv.hostPlatform.system}.default;
-            }
-          );
+          ];
         };
 
       hostConfigurations = builtins.mapAttrs (host: _: mkHost host) topology.hosts;
@@ -136,7 +119,6 @@
       packages.x86_64-linux = {
         inherit (pkgs)
           age
-          curl
           gh
           go
           jq
@@ -156,7 +138,6 @@
           web-client-html
           ;
         kexec-installer = kexecInstaller;
-        sable = sableUnwrapped;
       };
 
       nixosConfigurations = hostConfigurations // guestConfigurations;
