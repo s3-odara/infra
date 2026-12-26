@@ -16,6 +16,7 @@ in
   # Keep users, Nix channels, and /tmp strictly declarative.
   users.mutableUsers = false;
   users.allowNoPasswordLogin = true;
+  services.userborn.enable = true;
   nix.channel.enable = false;
   # nix.channel.enable = false leaves pre-existing channel state from base images,
   # causing switch warnings and pinning old channel stores from GC.

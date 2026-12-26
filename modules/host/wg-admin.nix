@@ -33,6 +33,12 @@ in
       restartUnits = [ "systemd-networkd.service" ];
     };
 
+    # A missing key only breaks wg-admin; networkd and uplink0 still start.
+    systemd.services.systemd-networkd = {
+      wants = [ "sops-install-secrets.service" ];
+      after = [ "sops-install-secrets.service" ];
+    };
+
     systemd.network.netdevs."20-wg-admin" = {
       netdevConfig = {
         Kind = "wireguard";

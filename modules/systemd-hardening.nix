@@ -11,9 +11,10 @@ let
     CapabilityBoundingSet = "";
     DevicePolicy = "closed";
     InaccessiblePaths = [
-      "-/etc/nixos-secrets"
       "-/run/secrets"
       "-/run/secrets.d"
+      "-/run/secrets-for-users"
+      "-/run/secrets-for-users.d"
       "-/var/lib/acme"
       "-/var/lib/sops-nix"
     ];

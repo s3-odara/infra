@@ -45,16 +45,6 @@ read -r -p "Type '$configuration' to continue: " confirmation
 extra_files=$(infra_make_secret_tmpdir nixos-extra-files)
 trap 'rm -rf -- "$extra_files"' EXIT
 
-install -d -m 755 "$extra_files/etc"
-install -d -m 700 "$extra_files/etc/nixos-secrets"
-password_hash="$extra_files/etc/nixos-secrets/me-password-hash"
-
-echo "Enter the password that the me account will use for doas."
-umask 077
-nix shell "git+file://$repo_root#mkpasswd" -c mkpasswd -m yescrypt >"$password_hash"
-[[ -s $password_hash ]] || fail "password hash generation failed"
-chmod 600 "$password_hash"
-
 echo "Decrypting host sops age identity for $configuration..."
 install -d -m 755 "$extra_files/var" "$extra_files/var/lib"
 install -d -m 700 "$extra_files/var/lib/sops-nix"

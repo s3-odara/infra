@@ -103,6 +103,11 @@
       validatedSopsManifests = nixpkgs.lib.filterAttrs (
         _: cfg: cfg.config.sops.secrets != { } && cfg.config.sops.validateSopsFiles
       ) allConfigurations;
+      validatedSopsUsersManifests = nixpkgs.lib.filterAttrs (
+        _: cfg:
+        cfg.config.sops.validateSopsFiles
+        && nixpkgs.lib.any (s: s.neededForUsers) (builtins.attrValues cfg.config.sops.secrets)
+      ) allConfigurations;
     in
     {
       formatter.x86_64-linux = pkgs.nixfmt;
@@ -123,6 +128,10 @@
             inherit name;
             path = cfg.config.system.build.sops-nix-manifest;
           }) validatedSopsManifests
+          ++ nixpkgs.lib.mapAttrsToList (name: cfg: {
+            name = "${name}-users";
+            path = cfg.config.system.build.sops-nix-users-manifest;
+          }) validatedSopsUsersManifests
         );
       };
 

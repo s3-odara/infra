@@ -8,7 +8,6 @@
    ```bash
    just install-host <HOST> root@<TARGET>
    ```
-   導入時に `me` の doas パスワードを入力する。
 4. 管理端末の WireGuard に `10.77.4.2/32` を割り当て、ホストの公開 IP（UDP 51820）を接続先、`10.77.4.1/32` を `AllowedIPs` に設定する。トンネル経由で `ssh me@10.77.4.1` に接続し、ホストにリポジトリを置いて `just apply-tofu` を実行する。
 5. 管理端末で `just manage-secrets install me@10.77.4.1` を実行し、ホストで `just upgrade-guests` を実行する。
 
