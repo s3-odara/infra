@@ -89,7 +89,7 @@ IPv6 トンネルを使う場合はホストまたは外部ルーターで終端
 
 - uplink の IPv6 アドレス・prefix 長・ゲートウェイは `topology.json` で静的に設定する。uplink では RA と Redirect を受け入れず、NDP に必要なリンクローカルアドレスは有効にする。
 - ゲストには RA で経路を、DHCPv6 で `host_id` に対応する固定アドレスを配る。DNS は IPv4 のブリッジゲートウェイを使う。ゲスト間の制限は NIC ごとの ACL と送信元アドレスフィルタリングで両アドレス族に適用する。
-- 管理 SSH はホストの WireGuard（`wg-admin`）経由でも接続できる。UDP エンドポイントは IPv4/IPv6 両対応、トンネル内は IPv4 のみ。
+- 管理 SSH はホストの WireGuard（`wg-admin`）経由に限定する。UDP エンドポイントは IPv4/IPv6 両対応、トンネル内は IPv4 のみ。
 - 出口 VPN は `wireguard` ゲストで提供する。UDP エンドポイントと VPN 内の出口は IPv6 にも対応する。VPN にはブリッジと別の ULA を使い、IPv4 と同じくゲストと Incus ホストで二段 NAT する。
 - [RFC 9099](https://www.rfc-editor.org/rfc/rfc9099.html) を基準に、カーネルとファイアウォールの設定を確認する。
   - 拡張ヘッダーは一律拒否せず、解析と処理量の制限はカーネルに任せる（[RFC 7045 §2.1](https://www.rfc-editor.org/rfc/rfc7045.html#section-2.1)、[RFC 8200 §4.1](https://www.rfc-editor.org/rfc/rfc8200.html#section-4.1)）。
