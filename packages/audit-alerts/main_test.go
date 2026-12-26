@@ -90,47 +90,6 @@ func TestSopsInstallSecretsPathRule(t *testing.T) {
 	}
 }
 
-func TestSystemdExecutorInaccessiblePaths(t *testing.T) {
-	const openAlert = "secrets_access syscall=openat comm=(ct-monitor) exe=" + testExecExe
-
-	cases := []struct {
-		name  string
-		lines []string
-		want  map[string]int
-	}{
-		{
-			name: "newfstatat and openat on exact mount-rootfs dir are suppressed",
-			lines: []string{
-				`type=SYSCALL msg=audit(1500.100:10): success=yes pid=20 auid=4294967295 uid=0 comm="(ct-monitor)" exe="` + testExecExe + `" key="secrets_access"` + "\x1d" + `SYSCALL=newfstatat`,
-				`type=PATH msg=audit(1500.100:10): item=0 name="/run/systemd/mount-rootfs/etc/nixos-secrets"`,
-				`type=SYSCALL msg=audit(1500.101:11): success=yes pid=20 auid=4294967295 uid=0 comm="(ct-monitor)" exe="` + testExecExe + `" key="secrets_access"` + "\x1d" + `SYSCALL=openat`,
-				`type=PATH msg=audit(1500.101:11): item=0 name="/run/systemd/mount-rootfs/etc/nixos-secrets"`,
-			},
-		},
-		{
-			name: "child path inside mount-rootfs/etc/nixos-secrets alerts",
-			lines: []string{
-				`type=SYSCALL msg=audit(1500.100:12): success=yes pid=20 auid=4294967295 uid=0 comm="(ct-monitor)" exe="` + testExecExe + `" key="secrets_access"` + "\x1d" + `SYSCALL=openat`,
-				`type=PATH msg=audit(1500.100:12): item=0 name="/run/systemd/mount-rootfs/etc/nixos-secrets/secret"`,
-			},
-			want: map[string]int{openAlert: 1},
-		},
-		{
-			name: "missing PATH fails closed and alerts",
-			lines: []string{
-				`type=SYSCALL msg=audit(1500.100:13): success=yes pid=20 auid=4294967295 uid=0 comm="(ct-monitor)" exe="` + testExecExe + `" key="secrets_access"` + "\x1d" + `SYSCALL=openat`,
-			},
-			want: map[string]int{openAlert: 1},
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			assertAlerts(t, 1000, 2000, 60, tc.lines, tc.want)
-		})
-	}
-}
-
 func TestUserbornIdentityPaths(t *testing.T) {
 	for _, path := range []string{"/etc/group.tmp1", "/etc/passwd", "/etc/subuid.tmp0", "/etc/subgid"} {
 		if !reUserbornIdentityPath.MatchString(path) {

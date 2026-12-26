@@ -32,6 +32,9 @@ secrets/
 just manage-secrets init <HOST>
 just manage-secrets init <HOST> <GUEST>
 
+# me の doas パスワードハッシュ（me_password_hash）
+nix run .#mkpasswd -- -m yescrypt
+
 # 管理用 WireGuard の秘密鍵（wg_admin_private_key）
 nix shell .#wireguard-tools -c wg genkey
 
@@ -54,7 +57,7 @@ just manage-secrets install me@10.77.4.1 <GUEST>...
 
 | 対象 | キー | 条件・備考 |
 | --- | --- | --- |
-| Host | `ntfy_topic`, `wg_admin_private_key` | 常時 |
+| Host | `ntfy_topic`, `me_password_hash`, `wg_admin_private_key` | 常時 |
 | | `healthchecks_ping_url` | `infra.host.secrets.enableHealthchecks = true` |
 | | `ct_search_api_key` | `infra.host.ctMonitor.enable = true` |
 | Backup 有効ゲスト（`dav`, `knot`, `prosody`, `tuwunel`） | `ntfy_topic`, `r2_access_key_id`, `r2_secret_access_key`, `restic_repository_password` | `modules/guest/backup.nix` |

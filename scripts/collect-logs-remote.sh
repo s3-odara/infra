@@ -55,7 +55,7 @@ find -P "${paths[@]}" -type l -print0 |
 
 # shellcheck disable=SC2016 # Executed later inside the inspected node.
 persistence_metadata='paths=()
-for path in /etc/systemd/system /run/systemd/system /etc/cron.d /etc/crontab /var/spool/cron /etc/profile /etc/bashrc /etc/ld.so.preload /etc/ssh/authorized_keys.d /tmp /var/tmp /dev/shm /run/secrets /var/lib/sops-nix /etc/nixos-secrets; do
+for path in /etc/systemd/system /run/systemd/system /etc/cron.d /etc/crontab /var/spool/cron /etc/profile /etc/bashrc /etc/ld.so.preload /etc/ssh/authorized_keys.d /tmp /var/tmp /dev/shm /run/secrets /run/secrets-for-users /var/lib/sops-nix; do
   if [[ -e $path || -L $path ]]; then paths+=("$path"); fi
 done
 accounts=$(getent passwd) || exit 1

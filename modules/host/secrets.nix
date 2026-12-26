@@ -29,6 +29,10 @@ in
     sops = hostSops.sops // {
       secrets = {
         ntfy_topic = { };
+        me_password_hash = {
+          neededForUsers = true;
+          restartUnits = [ "userborn.service" ];
+        };
       }
       // lib.optionalAttrs cfg.enableHealthchecks {
         healthchecks_ping_url = { };

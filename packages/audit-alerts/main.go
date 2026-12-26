@@ -377,11 +377,6 @@ func (a *analyzer) expectedPathRule(key string, f fieldMap, sub subject, sp stor
 		if sys == "openat" && sp.is("sops-install-secrets", "bin/sops-install-secrets") {
 			return func(p string) bool { return p == "/var/lib/sops-nix/key.txt" }
 		}
-		// InaccessiblePaths=/etc/nixos-secrets stats and opens the bind-mounted
-		// host directory itself inside mount-rootfs to overmount it.
-		if (sys == "newfstatat" || sys == "openat") && sp.is("systemd", "lib/systemd/systemd-executor") {
-			return func(p string) bool { return p == "/run/systemd/mount-rootfs/etc/nixos-secrets" }
-		}
 	}
 	if key == "identity" && inStore && sp.is("userborn", "bin/userborn") {
 		return reUserbornIdentityPath.MatchString

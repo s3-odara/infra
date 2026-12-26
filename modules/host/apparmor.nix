@@ -54,9 +54,8 @@ let
 
           # Explicit audit deny stays enforced and emits DENIED alerts even
           # if a profile is switched to complain mode or a broader rule is added.
-          audit deny /etc/nixos-secrets/{,**} mrwklx,
           audit deny /var/lib/sops-nix/{,**} mrwklx,
-          audit deny /{,run/}secrets{,.d}/{,**} mrwklx,
+          audit deny /{,run/}secrets{,-for-users}{,.d}/{,**} mrwklx,
 
         ${rules}
         }

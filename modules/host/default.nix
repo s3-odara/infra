@@ -135,8 +135,8 @@ in
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICblPjqCTllD9zDPGS++Urlw4XqyXixufgn8iFEoDnkK"
     ];
-    # nixos-anywhere --extra-files ./bootstrap
-    hashedPasswordFile = "/etc/nixos-secrets/me-password-hash";
+    # The password is only used by doas; SSH authentication is key-only.
+    hashedPasswordFile = config.sops.secrets.me_password_hash.path;
   };
 
   security.sudo.enable = false;

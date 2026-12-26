@@ -150,7 +150,6 @@ in
       )
 
       # Host credential, secret, network, sysctl, and persistence targets.
-      (watchDir "rwa" "secrets_access" "/etc/nixos-secrets")
       (watchFile "rwa" "secrets_access" "/var/lib/sops-nix/key.txt")
       (watchDir "wa" "ssh_config" "/etc/ssh")
       (watchFile "wa" "identity" [
