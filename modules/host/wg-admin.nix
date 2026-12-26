@@ -46,7 +46,7 @@ in
       };
       wireguardPeers = [
         {
-          PublicKey = "KhhTG47+UNazqJdLl2fj+ZEkmkyNYiU7NmIYjWAGaSQ=";
+          PublicKey = "2YKRWcXQLm3HENgGmR1V9+W/42vxBEF0W/H5f3zYuWo=";
           AllowedIPs = [ "${peerAddress}/32" ];
         }
       ];
