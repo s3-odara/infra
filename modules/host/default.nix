@@ -26,6 +26,7 @@ in
     ./secrets.nix
     ./unbound.nix
     ./uplink.nix
+    ./wg-admin.nix
   ];
 
   networking = {
@@ -225,6 +226,12 @@ in
     enable = true;
     openFirewall = false;
     authorizedKeysInHomedir = false;
+    listenAddresses = [
+      {
+        addr = "0.0.0.0";
+        port = 22;
+      }
+    ];
     settings = {
       PasswordAuthentication = false;
       KbdInteractiveAuthentication = false;

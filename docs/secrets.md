@@ -32,13 +32,20 @@ secrets/
 just manage-secrets init <HOST>
 just manage-secrets init <HOST> <GUEST>
 
+# 管理用 WireGuard の秘密鍵（wg_admin_private_key）
+nix shell .#wireguard-tools -c wg genkey
+
 # 実データの編集
 nix run .#sops -- edit secrets/hosts/<HOST>/secrets.sops.yaml
 nix run .#sops -- edit secrets/guests/<HOST>/<GUEST>/secrets.sops.yaml
 
+# 管理端末の [Peer] に設定するホストの公開鍵
+nix run .#sops -- decrypt --extract '["wg_admin_private_key"]' secrets/hosts/<HOST>/secrets.sops.yaml \
+  | nix shell .#wireguard-tools -c wg pubkey
+
 # ゲストの鍵を配置（ゲスト名を省略すると全件。既存の key.txt は上書きしない）
-just manage-secrets install me@<HOST>
-just manage-secrets install me@<HOST> <GUEST>...
+just manage-secrets install me@10.77.4.1
+just manage-secrets install me@10.77.4.1 <GUEST>...
 ```
 
 ## 必須キー一覧
@@ -47,7 +54,7 @@ just manage-secrets install me@<HOST> <GUEST>...
 
 | 対象 | キー | 条件・備考 |
 | --- | --- | --- |
-| Host | `ntfy_topic` | 常時 |
+| Host | `ntfy_topic`, `wg_admin_private_key` | 常時 |
 | | `healthchecks_ping_url` | `infra.host.secrets.enableHealthchecks = true` |
 | | `ct_search_api_key` | `infra.host.ctMonitor.enable = true` |
 | Backup 有効ゲスト（`dav`, `knot`, `prosody`, `tuwunel`） | `ntfy_topic`, `r2_access_key_id`, `r2_secret_access_key`, `restic_repository_password` | `modules/guest/backup.nix` |

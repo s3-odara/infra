@@ -225,6 +225,7 @@ collect_root() {
       if [[ -f $key ]]; then printf "%s\n" "$key"; ssh-keygen -lf "$key"; fi
     done <<<"$accounts"'
   capture host/nftables.txt 30 nft -a list ruleset
+  capture host/networkd.txt 10 networkctl status --all --no-pager
   capture host/btrfs-usage.txt 20 btrfs filesystem usage /
   capture host/chrony-tracking.txt 10 chronyc tracking
   capture host/chrony-authdata.txt 10 chronyc authdata

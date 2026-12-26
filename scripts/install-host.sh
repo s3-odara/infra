@@ -76,5 +76,5 @@ nix run "git+file://$repo_root#nixos-anywhere" -- \
   --extra-files "$extra_files"
 
 echo
-echo "Installation finished. Log in with: ssh me@${target#*@}"
+echo "Installation finished. Log in over wg-admin with: ssh me@10.77.4.1"
 echo "Copy or clone this repository, run just apply-tofu, install guest keys, then run just upgrade-guests."

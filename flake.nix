@@ -138,6 +138,7 @@
           shellcheck
           shfmt
           sops
+          wireguard-tools
           ;
         inherit (pkgs.infra)
           audit-alerts
