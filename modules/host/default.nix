@@ -75,10 +75,6 @@ in
         547
       ];
     };
-    # Keep host administration on IPv4; only forwarded services gain IPv6.
-    firewall.extraInputRules = ''
-      iifname "uplink0" meta nfproto ipv4 tcp dport 22 accept
-    '';
   };
 
   # Required storage, network, and WireGuard drivers are built into the kernel.

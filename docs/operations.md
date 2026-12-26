@@ -59,6 +59,16 @@ just deploy-guest-closures me@<HOST>
 
 doas が失敗した場合は `/home/me/.nixos-system.nar` が残るので、同じ `$out` で 2 番目の `ssh -t` だけやり直せる（不要になったら手動で消す）。
 
+### 管理用 WireGuard に接続できない場合
+
+ホストの自動更新が動いていれば、`hosts/<HOST>/configuration.nix` に以下を追加して `main` へ push し、更新後の再起動を待って `ssh me@<公開IPv4>` で接続する。
+
+```nix
+networking.firewall.interfaces.uplink0.allowedTCPPorts = [ 22 ];
+```
+
+WireGuard 経由の接続を確認したら、追加した設定を `main` から削除し、ホストで `just upgrade-host` を実行して公開 SSH を閉じる。
+
 ## バックアップ対象外の外部依存状態
 
 ACME のアカウント鍵と証明書秘密鍵はバックアップしていない。外部 DNS の CAA `accounturi`、XMPP の DANE TLSA、ホストの CT 監視 SPKI ピン（`modules/certificates.nix`）がこれらを参照しているため、`nginx`・`prosody`・`rtc` ゲストを作り直した場合は再登録が要る。
