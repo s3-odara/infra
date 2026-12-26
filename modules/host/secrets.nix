@@ -7,16 +7,15 @@
 
 let
   cfg = config.infra.host.secrets;
-  secretSource = ../../secrets/hosts/${configurationName}/secrets.sops.yaml;
+  sopsHelper = import ../sops.nix { inherit lib; };
+  hostSops = sopsHelper.mkSopsConfig {
+    label = "host ${configurationName}";
+    secretDir = ../../secrets/hosts/${configurationName};
+    secretDirLabel = "secrets/hosts/${configurationName}";
+  };
 in
 {
   options.infra.host.secrets = {
-    enable = lib.mkOption {
-      type = lib.types.bool;
-      default = builtins.pathExists secretSource;
-      description = "Whether this host has an encrypted SOPS secrets file.";
-    };
-
     enableHealthchecks = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -24,15 +23,10 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    sops = {
-      defaultSopsFile = secretSource;
-      age = {
-        keyFile = "/var/lib/sops-nix/key.txt";
-        sshKeyPaths = [ ];
-      };
-      gnupg.sshKeyPaths = [ ];
+  config = {
+    inherit (hostSops) assertions;
 
+    sops = hostSops.sops // {
       secrets = {
         ntfy_topic = { };
       }

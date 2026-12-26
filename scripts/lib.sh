@@ -14,6 +14,34 @@ infra_is_dns_label() {
   [[ $1 =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] && ((${#1} <= 63))
 }
 
+infra_make_secret_tmpdir() {
+  local prefix=${1:-infra-secret}
+  if [[ -d /dev/shm && -w /dev/shm ]]; then
+    mktemp -d "/dev/shm/${prefix}.XXXXXXXX"
+  else
+    mktemp -d -t "${prefix}.XXXXXXXX"
+  fi
+}
+
+infra_decrypt_age_identity() {
+  local encrypted_identity=$1
+  local destination=$2
+  local repo_root=${3:-}
+
+  (
+    umask 077
+    local -a runner=()
+    if [[ ${INFRA_SECRETS_TOOLS:-} != 1 ]]; then
+      [[ -n $repo_root ]] || exit 1
+      runner=(nix shell "git+file://$repo_root#sops" -c)
+    fi
+    "${runner[@]}" sops decrypt --input-type json --output-type binary \
+      --output "$destination" "$encrypted_identity" || exit 1
+    [[ -s $destination ]] || exit 1
+    chmod 600 "$destination"
+  )
+}
+
 infra_init_ssh_control_options() {
   local control_path=$1
   local persist=${2:-60s}

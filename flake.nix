@@ -99,6 +99,10 @@
           ) topology.hosts
         )
       );
+      allConfigurations = hostConfigurations // guestConfigurations;
+      validatedSopsManifests = nixpkgs.lib.filterAttrs (
+        _: cfg: cfg.config.sops.secrets != { } && cfg.config.sops.validateSopsFiles
+      ) allConfigurations;
     in
     {
       formatter.x86_64-linux = pkgs.nixfmt;
@@ -114,6 +118,12 @@
           oxfmt --config ${./packages/meet-web/.oxfmtrc.json} --check ${./packages/meet-web/src}
           touch "$out"
         '';
+        sops-manifests = pkgs.linkFarm "sops-manifests" (
+          nixpkgs.lib.mapAttrsToList (name: cfg: {
+            inherit name;
+            path = cfg.config.system.build.sops-nix-manifest;
+          }) validatedSopsManifests
+        );
       };
 
       packages.x86_64-linux = {
@@ -140,6 +150,6 @@
         kexec-installer = kexecInstaller;
       };
 
-      nixosConfigurations = hostConfigurations // guestConfigurations;
+      nixosConfigurations = allConfigurations;
     };
 }

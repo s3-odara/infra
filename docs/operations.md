@@ -3,12 +3,14 @@
 ## 初回導入の流れ
 
 1. uplink は静的設定なので、導入前にプロバイダのコントロールパネルや導入前 OS の `ip -4 addr` / `ip -4 route` で MAC アドレス・IPv4 アドレス・prefix 長・ゲートウェイを確認し、`topology.json` の `hosts.<HOST>`（`public_ipv4`・`public_ipv4_prefix_length`・`public_ipv4_gateway`）と `infra.host.uplink.macAddress` に書く。IPv6 も同様に公開アドレス・prefix 長・ゲートウェイを確認し、`public_ipv6`・`public_ipv6_prefix_length`・`public_ipv6_gateway` を実値にする。`2001:db8::/32` の値は例示用なので、そのままインストールしない。
-2. 管理端末からホスト OS を導入する（`nixos-anywhere` が対象ディスクを再パーティションし、既存データを消去する）。
+2. 管理端末でホストとシークレットを使う各ゲストの[シークレット](secrets.md)を初期化・編集し、`main` へ push する。
+3. 管理端末からホスト OS を導入する（`nixos-anywhere` が対象ディスクを再パーティションし、既存データを消去する）。
    ```bash
    just install-host <HOST> root@<TARGET>
    ```
-   実行時に入力した `me` の doas パスワードハッシュが一時ディレクトリ経由で `/etc/nixos-secrets/me-password-hash` に配置される。
-3. ホストへリポジトリを置き、`just apply-tofu` → `just manage-secrets init <GUEST|host>`（[シークレット管理](secrets.md)）→ 暗号文を `main` へ push → `just upgrade-guests` の順で進める。
+   導入時に `me` の doas パスワードを入力する。
+4. ホストにリポジトリを置いて `just apply-tofu` を実行する。
+5. 管理端末で `just manage-secrets install me@<HOST>` を実行し、ホストで `just upgrade-guests` を実行する。
 
 ## デプロイと管理端末からの直接転送
 
