@@ -43,7 +43,7 @@ let
   };
 in
 {
-  config = lib.mkIf secretsCfg.enable {
+  config = {
     systemd.services.host-storage-monitor = {
       description = "Check host and Incus container storage usage";
       after = [ "incus.service" ];

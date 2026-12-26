@@ -39,23 +39,15 @@ help topic="":
       just apply-tofu
       just upgrade-guests
       just apply-github
-      just manage-secrets init prosody
-      just manage-secrets init host
+      just manage-secrets init mecha-vultr
+      just manage-secrets init mecha-vultr prosody
+      just manage-secrets install me@HOST
 
     Run `just help manage-secrets` for secret management usage.
     EOF
         ;;
       manage-secrets)
-        cat <<'EOF'
-    Usage:
-      just manage-secrets [--target USER@HOST] <init|restore> <GUEST|host>
-
-    The name "host" is reserved for host secrets.
-
-    Examples:
-      just manage-secrets init prosody
-      just manage-secrets init host
-    EOF
+        ./scripts/secrets.sh --help
         ;;
       *)
         printf 'Unknown help topic: %s\n' "$1" >&2

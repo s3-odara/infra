@@ -20,23 +20,32 @@ secrets/
 
 - 平文と age 秘密鍵は Git にも Nix store にも入れない。
 - 暗号文（`secrets.sops.yaml`）は各ホスト・ゲストの NixOS closure に含まれる。更新して `main` へ push すれば `system.autoUpgrade` でも反映される。
-- `secrets/hosts/<HOST>/secrets.sops.yaml` があるホストでは、`infra.guest.secrets.enable = true`（デフォルト）の全ゲストに対して暗号文の存在をビルド時に検査する。シークレット不要なゲストは `infra.guest.secrets.enable = false;` を明示する。
+- ホスト・ゲストともに `recipient.txt` または `identity.sops.json` が存在する場合は、対応する `secrets.sops.yaml` の存在もビルド時に検査する。シークレット不要なゲストは `infra.guest.secrets.enable = false;` を明示する。
 - `.sops.yaml` は `recipient.txt` から `just regenerate-sops` で自動生成する。手動編集はせず、`just check` で差分を検知する。
 
-## 初期化と復元
+## 初期化と鍵配置
 
-`manage-secrets` では `host` がホスト自身を指す予約語になっている。管理端末からリモートで実行する場合は `--target me@<HOST>` を付ける（GPG agent forwarding 済みのホスト上で叩くなら不要）。
+管理端末で `init` を実行して age 鍵を生成する。ホストの鍵は `just install-host` が配置する。ゲストの鍵は `install` で配置し、ホストで `just upgrade-guests` を実行する。
 
 ```bash
-# 新規作成（age 鍵生成 → identity.sops.json / recipient.txt 保存 → .sops.yaml 再生成 → key.txt 配置）
-just manage-secrets --target me@<HOST> init <GUEST|host>
+# age 鍵の生成
+just manage-secrets init <HOST>
+just manage-secrets init <HOST> <GUEST>
 
-# 実データの編集（管理端末で実行）
-nix run .#sops -- edit secrets/guests/<HOST>/<GUEST>/secrets.sops.yaml
+# 管理用 WireGuard の秘密鍵（wg_admin_private_key）
+nix shell .#wireguard-tools -c wg genkey
+
+# 実データの編集
 nix run .#sops -- edit secrets/hosts/<HOST>/secrets.sops.yaml
+nix run .#sops -- edit secrets/guests/<HOST>/<GUEST>/secrets.sops.yaml
 
-# 既存の identity.sops.json から同じ age 鍵を復元（既存の key.txt は上書きしない）
-just manage-secrets --target me@<HOST> restore <GUEST|host>
+# 管理端末の [Peer] に設定するホストの公開鍵
+nix run .#sops -- decrypt --extract '["wg_admin_private_key"]' secrets/hosts/<HOST>/secrets.sops.yaml \
+  | nix shell .#wireguard-tools -c wg pubkey
+
+# ゲストの鍵を配置（ゲスト名を省略すると全件。既存の key.txt は上書きしない）
+just manage-secrets install me@10.77.4.1
+just manage-secrets install me@10.77.4.1 <GUEST>...
 ```
 
 ## 必須キー一覧
@@ -45,7 +54,7 @@ just manage-secrets --target me@<HOST> restore <GUEST|host>
 
 | 対象 | キー | 条件・備考 |
 | --- | --- | --- |
-| Host | `ntfy_topic` | 常時（`infra.host.secrets.enable`） |
+| Host | `ntfy_topic`, `wg_admin_private_key` | 常時 |
 | | `healthchecks_ping_url` | `infra.host.secrets.enableHealthchecks = true` |
 | | `ct_search_api_key` | `infra.host.ctMonitor.enable = true` |
 | Backup 有効ゲスト（`dav`, `knot`, `prosody`, `tuwunel`） | `ntfy_topic`, `r2_access_key_id`, `r2_secret_access_key`, `restic_repository_password` | `modules/guest/backup.nix` |

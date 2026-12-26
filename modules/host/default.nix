@@ -26,6 +26,7 @@ in
     ./secrets.nix
     ./unbound.nix
     ./uplink.nix
+    ./wg-admin.nix
   ];
 
   networking = {
@@ -59,6 +60,12 @@ in
         '';
       };
     };
+    # Default-drop forwarding. The built-in chain also accepts DNAT port
+    # forwards and ICMPv6; allow guest intra-bridge and outbound traffic.
+    firewall.filterForward = true;
+    firewall.extraForwardRules = ''
+      iifname "${incusBridge}" oifname { "${incusBridge}", "uplink0" } accept
+    '';
     # Allow guests to reach the DHCP/DNS service on the managed Incus bridge.
     firewall.interfaces.${incusBridge} = {
       allowedTCPPorts = [ 53 ];
@@ -219,6 +226,12 @@ in
     enable = true;
     openFirewall = false;
     authorizedKeysInHomedir = false;
+    listenAddresses = [
+      {
+        addr = "0.0.0.0";
+        port = 22;
+      }
+    ];
     settings = {
       PasswordAuthentication = false;
       KbdInteractiveAuthentication = false;

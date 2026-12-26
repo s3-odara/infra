@@ -5,7 +5,6 @@
 }:
 
 let
-  hasSecrets = config.infra.host.secrets.enable;
   systemdHardening = (import ../systemd-hardening.nix).service;
   # Hosts lock root and restrict SSH to `me`, so any session with a login UID
   # set (auid != unset) represents a logged-in user rather than a daemon.
@@ -152,7 +151,7 @@ in
 
       # Host credential, secret, network, sysctl, and persistence targets.
       (watchDir "rwa" "secrets_access" "/etc/nixos-secrets")
-      (lib.optional hasSecrets (watchFile "rwa" "secrets_access" "/var/lib/sops-nix/key.txt"))
+      (watchFile "rwa" "secrets_access" "/var/lib/sops-nix/key.txt")
       (watchDir "wa" "ssh_config" "/etc/ssh")
       (watchFile "wa" "identity" [
         "/etc/passwd"
