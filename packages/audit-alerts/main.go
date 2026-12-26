@@ -64,11 +64,13 @@ var suspiciousComms = map[string]bool{
 }
 
 var (
-	reAuditHeader = regexp.MustCompile(`msg=audit\(([0-9]+)\.[0-9]+:([0-9]+)\)`)
-	reStorePath   = regexp.MustCompile(`^/nix/store/[0-9a-z]{32}-([^/]+)(?:/(.*))?$`)
-	reWrapperExe  = regexp.MustCompile(`^/run/wrappers/wrappers\.[^/]+/(doas|unix_chkpwd|newuidmap|newgidmap)$`)
-	reBeamRel     = regexp.MustCompile(`^lib/erlang/erts-[^/]+/bin/beam\.smp$`)
-	rePythonRel   = regexp.MustCompile(`^bin/python3(\.[0-9]+)?$`)
+	// userborn writes <name>.tmp0 and increments the suffix on collision.
+	reUserbornIdentityPath = regexp.MustCompile(`^/etc(/(passwd|shadow|group|subuid|subgid)(\.tmp[0-9]+)?)?$`)
+	reAuditHeader          = regexp.MustCompile(`msg=audit\(([0-9]+)\.[0-9]+:([0-9]+)\)`)
+	reStorePath            = regexp.MustCompile(`^/nix/store/[0-9a-z]{32}-([^/]+)(?:/(.*))?$`)
+	reWrapperExe           = regexp.MustCompile(`^/run/wrappers/wrappers\.[^/]+/(doas|unix_chkpwd|newuidmap|newgidmap)$`)
+	reBeamRel              = regexp.MustCompile(`^lib/erlang/erts-[^/]+/bin/beam\.smp$`)
+	rePythonRel            = regexp.MustCompile(`^bin/python3(\.[0-9]+)?$`)
 )
 
 type storePath struct {
@@ -309,7 +311,7 @@ func isExpectedContainerEscape(sys string, f fieldMap, sub subject, sp storePath
 	if !sub.isDaemon {
 		return false
 	}
-	if sp.is("nix", "bin/nix") {
+	if sp.is("nix", "bin/nix") || sp.is("sops-install-secrets", "bin/sops-install-secrets") {
 		return true
 	}
 	if sp.is("incus", "bin/incusd") {
@@ -320,7 +322,6 @@ func isExpectedContainerEscape(sys string, f fieldMap, sub subject, sp storePath
 			sp.is("util-linux", "bin/umount")
 	}
 	return sp.is("systemd", "bin/systemd-machine-id-setup") ||
-		sp.is("sops-install-secrets", "bin/sops-install-secrets") ||
 		(sys == "umount2" && sub.isGuestRoot() && sp.is("util-linux", "bin/umount"))
 }
 
@@ -381,6 +382,9 @@ func (a *analyzer) expectedPathRule(key string, f fieldMap, sub subject, sp stor
 		if (sys == "newfstatat" || sys == "openat") && sp.is("systemd", "lib/systemd/systemd-executor") {
 			return func(p string) bool { return p == "/run/systemd/mount-rootfs/etc/nixos-secrets" }
 		}
+	}
+	if key == "identity" && inStore && sp.is("userborn", "bin/userborn") {
+		return reUserbornIdentityPath.MatchString
 	}
 	if key == "persistence" && a.bootPIDs[f.get("pid")] {
 		return isBootPath

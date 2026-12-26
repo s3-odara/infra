@@ -10,19 +10,20 @@ import (
 )
 
 const (
-	testStoreHash = "0123456789abcdefghijklmnopqrstuv"
-	testPerlExe   = "/nix/store/" + testStoreHash + "-perl-5.42.3/bin/perl"
-	testPythonExe = "/nix/store/" + testStoreHash + "-python3-3.14.10/bin/python3.14"
-	testSopsExe   = "/nix/store/" + testStoreHash + "-sops-install-secrets-0.0.1/bin/sops-install-secrets"
-	testExecExe   = "/nix/store/" + testStoreHash + "-systemd-262.2/lib/systemd/systemd-executor"
-	testIncusdExe = "/nix/store/" + testStoreHash + "-incus-7.7.0/bin/incusd"
-	testMountExe  = "/nix/store/" + testStoreHash + "-util-linux-minimal-2.42.4-mount/bin/mount"
-	testUmountExe = "/nix/store/" + testStoreHash + "-util-linux-minimal-2.42.4-mount/bin/umount"
-	testBashExe   = "/nix/store/" + testStoreHash + "-bash-5.3/bin/bash"
-	testGrubPl    = "/nix/store/" + testStoreHash + "-install-grub.pl"
-	testGrubXML   = "/nix/store/" + testStoreHash + "-grub-config.xml"
-	testSDBoot    = "/nix/store/" + testStoreHash + "-systemd-boot/bin/systemd-boot"
-	testNixosSys  = "/nix/store/" + testStoreHash + "-nixos-system-aracha-ovh-27.05"
+	testStoreHash   = "0123456789abcdefghijklmnopqrstuv"
+	testPerlExe     = "/nix/store/" + testStoreHash + "-perl-5.42.3/bin/perl"
+	testPythonExe   = "/nix/store/" + testStoreHash + "-python3-3.14.10/bin/python3.14"
+	testSopsExe     = "/nix/store/" + testStoreHash + "-sops-install-secrets-0.0.1/bin/sops-install-secrets"
+	testUserbornExe = "/nix/store/" + testStoreHash + "-userborn-1.0.1/bin/userborn"
+	testExecExe     = "/nix/store/" + testStoreHash + "-systemd-262.2/lib/systemd/systemd-executor"
+	testIncusdExe   = "/nix/store/" + testStoreHash + "-incus-7.7.0/bin/incusd"
+	testMountExe    = "/nix/store/" + testStoreHash + "-util-linux-minimal-2.42.4-mount/bin/mount"
+	testUmountExe   = "/nix/store/" + testStoreHash + "-util-linux-minimal-2.42.4-mount/bin/umount"
+	testBashExe     = "/nix/store/" + testStoreHash + "-bash-5.3/bin/bash"
+	testGrubPl      = "/nix/store/" + testStoreHash + "-install-grub.pl"
+	testGrubXML     = "/nix/store/" + testStoreHash + "-grub-config.xml"
+	testSDBoot      = "/nix/store/" + testStoreHash + "-systemd-boot/bin/systemd-boot"
+	testNixosSys    = "/nix/store/" + testStoreHash + "-nixos-system-aracha-ovh-27.05"
 )
 
 func assertAlerts(t *testing.T, cutoff, until, lookback int64, lines []string, want map[string]int) {
@@ -57,10 +58,10 @@ func TestSopsInstallSecretsPathRule(t *testing.T) {
 			},
 		},
 		{
-			name: "accessing /etc/nixos-secrets alerts",
+			name: "accessing other path alerts",
 			lines: []string{
 				`type=SYSCALL msg=audit(1500.100:2): success=yes pid=10 auid=4294967295 uid=0 comm="sops-install-se" exe="` + testSopsExe + `" subj=unconfined key="secrets_access"` + "\x1d" + `SYSCALL=openat`,
-				`type=PATH msg=audit(1500.100:2): item=0 name="/etc/nixos-secrets/other"`,
+				`type=PATH msg=audit(1500.100:2): item=0 name="/var/lib/sops-nix/other"`,
 			},
 			want: map[string]int{openAlert: 1},
 		},
@@ -120,6 +121,61 @@ func TestSystemdExecutorInaccessiblePaths(t *testing.T) {
 				`type=SYSCALL msg=audit(1500.100:13): success=yes pid=20 auid=4294967295 uid=0 comm="(ct-monitor)" exe="` + testExecExe + `" key="secrets_access"` + "\x1d" + `SYSCALL=openat`,
 			},
 			want: map[string]int{openAlert: 1},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertAlerts(t, 1000, 2000, 60, tc.lines, tc.want)
+		})
+	}
+}
+
+func TestUserbornIdentityPaths(t *testing.T) {
+	for _, path := range []string{"/etc/group.tmp1", "/etc/passwd", "/etc/subuid.tmp0", "/etc/subgid"} {
+		if !reUserbornIdentityPath.MatchString(path) {
+			t.Errorf("unexpected alert for %q", path)
+		}
+	}
+	for _, path := range []string{"/etc/.#shadow.tmp", "/etc/.hidden", "/etc/shadow-", "/etc/passwd.tmp", "/etc/group.tmp0.bak", "/etc/../etc/shadow"} {
+		if reUserbornIdentityPath.MatchString(path) {
+			t.Errorf("unexpected suppression for %q", path)
+		}
+	}
+}
+
+func TestUserbornIdentityPathRule(t *testing.T) {
+	const renameAlert = "identity syscall=rename comm=userborn exe=" + testUserbornExe
+
+	cases := []struct {
+		name  string
+		lines []string
+		want  map[string]int
+	}{
+		{
+			name: "daemon root updating /etc/shadow via temp file is suppressed",
+			lines: []string{
+				`type=SYSCALL msg=audit(1500.100:10): success=yes pid=20 auid=4294967295 uid=0 comm="userborn" exe="` + testUserbornExe + `" subj=unconfined key="identity"` + "\x1d" + `SYSCALL=rename`,
+				`type=PATH msg=audit(1500.100:10): item=0 name="/etc"`,
+				`type=PATH msg=audit(1500.100:10): item=1 name="/etc/shadow.tmp0"`,
+				`type=PATH msg=audit(1500.100:10): item=2 name="/etc/shadow"`,
+			},
+		},
+		{
+			name: "non-daemon login session alerts",
+			lines: []string{
+				`type=SYSCALL msg=audit(1500.100:11): success=yes pid=20 auid=1000 uid=0 comm="userborn" exe="` + testUserbornExe + `" subj=unconfined key="identity"` + "\x1d" + `SYSCALL=rename`,
+				`type=PATH msg=audit(1500.100:11): item=0 name="/etc/shadow"`,
+			},
+			want: map[string]int{renameAlert: 1},
+		},
+		{
+			name: "unrelated /etc path alerts",
+			lines: []string{
+				`type=SYSCALL msg=audit(1500.100:12): success=yes pid=20 auid=4294967295 uid=0 comm="userborn" exe="` + testUserbornExe + `" subj=unconfined key="identity"` + "\x1d" + `SYSCALL=rename`,
+				`type=PATH msg=audit(1500.100:12): item=0 name="/etc/doas.conf"`,
+			},
+			want: map[string]int{renameAlert: 1},
 		},
 	}
 
@@ -274,6 +330,10 @@ func TestContainerEscape(t *testing.T) {
 		{
 			name: "util-linux mount as host root daemon is suppressed",
 			line: `type=SYSCALL msg=audit(1500.100:240): success=yes auid=4294967295 uid=0 comm="mount" exe="` + testMountExe + `" key="container_escape"` + "\x1d" + `SYSCALL=mount`,
+		},
+		{
+			name: "sops-install-secrets mount as host root daemon is suppressed",
+			line: `type=SYSCALL msg=audit(1500.100:242): success=yes auid=4294967295 uid=0 comm="sops-install-se" exe="` + testSopsExe + `" key="container_escape"` + "\x1d" + `SYSCALL=mount`,
 		},
 		{
 			name: "util-linux mount as guest root daemon alerts",
