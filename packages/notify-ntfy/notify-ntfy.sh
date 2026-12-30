@@ -67,6 +67,6 @@ printf '%s' "$message" |
   curl --ipv4 --silent --show-error --fail --output /dev/null \
     --config <(printf 'url = "https://ntfy.sh/%s"\n' "$topic") \
     --connect-timeout 10 --max-time 15 \
-    --retry 3 --retry-delay 5 --retry-max-time 60 --retry-all-errors \
+    --retry 3 --retry-all-errors \
     "${headers[@]}" \
     --data-binary @-

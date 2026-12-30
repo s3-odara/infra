@@ -142,5 +142,5 @@ if [[ -r "$CREDENTIALS_DIRECTORY/healthchecks-ping-url" ]]; then
     curl --silent --show-error --fail --output /dev/null \
       --config - \
       --connect-timeout 10 --max-time 15 \
-      --retry 3 --retry-delay 5 --retry-max-time 60 --retry-all-errors
+      --retry 3 --retry-all-errors
 fi

@@ -23,7 +23,9 @@ fi
 after=$cursor
 latest=$cursor
 while true; do
-  curl --silent --show-error --fail --max-time 30 \
+  curl --silent --show-error --fail \
+    --connect-timeout 10 --max-time 30 \
+    --retry 3 --retry-connrefused \
     --header "@$auth_header" \
     --get 'https://api.certspotter.com/v1/issuances' \
     --data-urlencode "domain=$CT_MONITOR_DOMAIN" \
