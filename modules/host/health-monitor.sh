@@ -27,7 +27,7 @@ recent_journal() {
 incus_exec() {
   local guest=$1
   shift
-  incus exec --project "$project" "$guest" -- "$@"
+  incus exec --project "$project" "$guest" -- "$@" </dev/null
 }
 
 container_states=$(incus list --project "$project" --format csv --columns ns)
