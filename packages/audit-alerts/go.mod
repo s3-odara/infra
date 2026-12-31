@@ -2,7 +2,7 @@ module github.com/s3-odara/infra/packages/audit-alerts
 
 go 1.26.0
 
-require github.com/landlock-lsm/go-landlock v0.11.2
+require github.com/landlock-lsm/go-landlock v0.11.3
 
 require (
 	golang.org/x/sys v0.51.0 // indirect
