@@ -16,6 +16,26 @@
 			tls
 		}
 	}
+	log access {
+		output file /var/log/caddy/access.log {
+			roll_size 100MiB
+			roll_keep 14
+			roll_keep_for 336h
+		}
+		include http.log.access.access
+		format filter {
+			wrap json
+			fields {
+				request>uri multi_regexp {
+					regexp ^(/wpush(?:/v[0-9]+)?/).* ${1}REDACTED
+					regexp ([?&]access_token=)[^&]* ${1}REDACTED
+				}
+				resp_headers>Location query {
+					replace access_token REDACTED
+				}
+			}
+		}
+	}
 }
 
 (security_deny) {
@@ -45,7 +65,7 @@
 
 (web_https) {
 	bind 127.0.0.1
-	import access_log
+	log access
 	import web_tls
 }
 
@@ -66,18 +86,8 @@
 	import upstream_response_timeout {args[0]}
 }
 
-(access_log) {
-	log {
-		output file /var/log/caddy/access.log {
-			roll_size 100MiB
-			roll_keep 14
-			roll_keep_for 336h
-		}
-	}
-}
-
 :80 {
-	import access_log
+	log access
 	@known host @REDIRECT_HOSTS@
 	redir @known https://{host}{uri} 308
 	respond 404
@@ -273,8 +283,6 @@ https://cinny.matrix.odarah.org:8447 {
 	import web_https
 	root * @CINNY_ROOT@
 	import client_security SAMEORIGIN
-	@register path /register/*
-	log_skip @register
 
 	route {
 		@worker path /sw.js
@@ -300,6 +308,7 @@ https://cinny.matrix.odarah.org:8447 {
 			}
 		}
 
+		@register path /register/*
 		handle @register {
 			header {
 				Content-Security-Policy "@CINNY_CSP@"
